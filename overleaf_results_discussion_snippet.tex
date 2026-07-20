@@ -1,0 +1,65 @@
+\section{Results and Discussion}
+
+The proposed beam prediction framework was evaluated on the official test split of DeepSense 6G Scenario 23. In this experiment, the training set was formed by combining the official training and validation samples, while the official test samples were kept separate for final evaluation. The input modalities were camera images, geometry features, and geometry-derived proxy CSI features. The task was treated as a multi-class beam classification problem, where the model predicts the best beam index from the available beam codebook.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    node distance=0.65cm,
+    block/.style={draw, rounded corners, align=center, minimum height=0.8cm, minimum width=2.15cm, font=\small},
+    arrow/.style={->, thick}
+]
+\node[block, fill=blue!10] (img) {RGB Camera\\Image};
+\node[block, fill=green!10, below=of img] (csi) {Proxy CSI\\Features};
+\node[block, fill=orange!15, below=of csi] (geo) {Geometry\\Features};
+
+\node[block, fill=blue!20, right=1.4cm of img] (cnn) {EfficientNet-B3\\Image Encoder};
+\node[block, fill=green!20, right=1.4cm of csi] (mlp1) {CSI Encoder\\MLP};
+\node[block, fill=orange!25, right=1.4cm of geo] (mlp2) {Geometry Encoder\\MLP};
+
+\node[block, fill=purple!15, right=1.4cm of mlp1, minimum height=1.2cm] (fusion) {Feature\\Concatenation};
+\node[block, fill=red!10, right=1.3cm of fusion] (clf) {Classifier\\64 Beam Logits};
+\node[block, fill=gray!15, right=1.2cm of clf] (out) {Predicted\\Beam Index};
+
+\draw[arrow] (img) -- (cnn);
+\draw[arrow] (csi) -- (mlp1);
+\draw[arrow] (geo) -- (mlp2);
+\draw[arrow] (cnn) -- (fusion);
+\draw[arrow] (mlp1) -- (fusion);
+\draw[arrow] (mlp2) -- (fusion);
+\draw[arrow] (fusion) -- (clf);
+\draw[arrow] (clf) -- (out);
+\end{tikzpicture}
+\caption{Proposed multimodal beam prediction pipeline using RGB image, proxy CSI, and geometry features.}
+\label{fig:multimodal_pipeline}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Beam prediction performance on the official test split.}
+\label{tab:result_comparison}
+\begin{tabular}{lccc}
+\hline
+\textbf{Model} & \textbf{Top-1} & \textbf{Top-3} & \textbf{Top-5} \\
+\hline
+CSI-only & 60.32\% & 91.04\% & 97.72\% \\
+Image-only & 85.43\% & 99.56\% & 99.82\% \\
+Image + CSI & 86.57\% & -- & -- \\
+Image + CSI + Geometry & 86.39\% & 99.30\% & 99.82\% \\
+EfficientNet-B3 + PINN loss & 83.49\% & 98.95\% & 99.74\% \\
+\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:result_comparison} shows that the CSI-only model gives a reasonable baseline, but its Top-1 accuracy is limited to 60.32\%. This means that the geometry-derived proxy CSI carries useful radio information, but it is not strong enough by itself for highly mobile drone beam prediction. The image-only EfficientNet-B3 model performs much better and reaches 85.43\% Top-1 accuracy with 99.82\% Top-5 accuracy. This result shows that the camera image is a very strong modality because it captures the drone position and visual direction in the scene.
+
+The best clean-test result is obtained by the Image + CSI model, which reaches 86.57\% Top-1 accuracy. This is slightly higher than the image-only model, so the proxy CSI branch adds complementary information to the visual encoder. The Image + CSI + Geometry model also performs very close to the best result, with 86.39\% Top-1, 99.30\% Top-3, and 99.82\% Top-5 accuracy. The small difference between Image + CSI and Image + CSI + Geometry suggests that most of the useful geometry information is already captured indirectly by the image and proxy CSI features.
+
+The EfficientNet-B3 model with low-weight physics-inspired loss obtains 83.49\% Top-1 accuracy, which is lower than the best multimodal model on the clean test split. However, this model gives stable Top-3 and Top-5 results of 98.95\% and 99.74\%. This is important for practical beam management because even when the first predicted beam is not correct, the correct beam is almost always inside the top few predicted candidates. As a result, the base station can reduce the beam search space instead of scanning the full codebook.
+
+These results follow the motivation of sensing-aided beam prediction in real-world mmWave drone communication. Charan et al.~\cite{charan2022towards} showed that camera and position information can reduce beam training overhead and reported 86.32\% Top-1 accuracy with close to 100\% Top-3 and Top-5 accuracy on DeepSense 6G Scenario 23. Our result is consistent with that finding. The best proposed model reaches 86.57\% Top-1 accuracy, showing that image-based and multimodal learning can predict the optimal beam reliably without exhaustive beam sweeping.
+
+The robustness results also show the role of each modality. When the image input is blocked or degraded by low light, image-dependent models suffer a large drop because the visual scene becomes less informative. On the other hand, the CSI-only model remains unchanged in image-corruption cases but drops sharply when CSI is missing or noisy. The PINN-based model is more stable under missing or noisy CSI, keeping 82.44\% Top-1 accuracy when CSI is unavailable and 83.93\% Top-1 accuracy under Gaussian CSI noise. Therefore, although the simple Image + CSI fusion gives the best clean-test accuracy, physics-aware regularization can improve robustness under imperfect sensing conditions.
+
+Overall, the results show that camera images are the strongest single modality for beam prediction in this scenario. Proxy CSI and geometry features can improve or stabilize performance when they are fused carefully. The very high Top-3 and Top-5 accuracies indicate that the proposed approach can significantly reduce beam training overhead by limiting the search to a small set of candidate beams, which is useful for real-time 6G drone communication.
+
