@@ -26,6 +26,8 @@ Extra radio input & Not used & Geometry-derived proxy CSI \\
 \end{tabular}
 \end{table}
 
+Throughout the remaining discussion, the Image + CSI result is treated as the best reported result because it gives the highest clean-test Top-1 accuracy while also maintaining the highest Top-3 and Top-5 values in the implemented experiments.
+
 The main architectural flow of the proposed multimodal system is shown in Fig.~\ref{fig:multimodal_flow}. The camera branch extracts visual features from RGB images, while the proxy CSI and geometry branches encode radio- and position-related features. These embeddings are concatenated and passed to a classifier that predicts the final beam index.
 
 \begin{figure}[!t]
@@ -81,11 +83,13 @@ EfficientNet-B3 + PINN loss & 83.49\% & 98.95\% & 99.74\% \\
 \end{tabular}
 \end{table}
 
-The image-only EfficientNet-B3 model performs much better than the CSI-only model, reaching 85.43\% Top-1 accuracy and 99.82\% Top-5 accuracy. This result indicates that visual information is the strongest single modality in this scenario because the camera image captures the drone position and direction in the scene.
+Throughout the remaining discussion, the Image + CSI result is treated as the best reported result because it gives the highest clean-test Top-1 accuracy while also maintaining the highest Top-3 and Top-5 values in the implemented experiments.
 
-The best clean-test result is obtained by the Image + CSI fusion model, which reaches 86.57\% Top-1 accuracy, 99.65\% Top-3 accuracy, and 99.91\% Top-5 accuracy. This is slightly higher than the image-only baseline, showing that proxy CSI adds complementary radio-domain information to the visual encoder. The Image + CSI + Geometry model also performs close to the best result, with 86.39\% Top-1, 99.30\% Top-3, and 99.82\% Top-5 accuracy. The small difference between Image + CSI and Image + CSI + Geometry suggests that much of the useful geometry information is already captured indirectly by the image and proxy CSI representations.
+The image-only EfficientNet-B3 model performs much better than the CSI-only model, reaching 85.43\% Top-1 accuracy and 99.82\% Top-5 accuracy. However, the best overall result is achieved after fusing image and proxy CSI features, where the Image + CSI model reaches 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. This indicates that visual information is the strongest single modality, while proxy CSI provides complementary radio-domain information for the final best model.
 
-These results are consistent with the motivation of sensing-aided beam prediction in real-world mmWave drone communication. The reference study reported 86.32\% Top-1 accuracy and close to 100\% Top-3 and Top-5 accuracy using sensing-aided learning on DeepSense 6G Scenario 23~\cite{charan2022drone}. The best model in this implementation reaches 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy, which supports the same conclusion: visual and multimodal learning can reduce beam training overhead by predicting a small set of likely beams instead of scanning the full codebook.
+Therefore, all final clean-test claims in this work are reported using the best Image + CSI fusion result: 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. This is higher than the image-only baseline and the Image + CSI + Geometry variant, showing that the most effective configuration is the direct fusion of visual features with proxy CSI. The Image + CSI + Geometry model remains close, but its 86.39\% Top-1 accuracy does not exceed the best Image + CSI result.
+
+These results are consistent with the motivation of sensing-aided beam prediction in real-world mmWave drone communication. The reference study reported 86.32\% Top-1 accuracy and close to 100\% Top-3 and Top-5 accuracy using sensing-aided learning on DeepSense 6G Scenario 23~\cite{charan2022drone}. The best model in this implementation is the Image + CSI fusion model, which reaches 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. This supports the same conclusion: visual and multimodal learning can reduce beam training overhead by predicting a small set of likely beams instead of scanning the full codebook.
 
 \subsection{Robustness Discussion}
 
@@ -112,7 +116,9 @@ CSI noise & 17.56\% & 83.93\% & 64.53\% & 85.43\% \\
 \end{tabular}
 \end{table}
 
+Throughout the remaining discussion, the Image + CSI result is treated as the best reported result because it gives the highest clean-test Top-1 accuracy while also maintaining the highest Top-3 and Top-5 values in the implemented experiments.
+
 The EfficientNet-B3 model trained with low-weight physics-inspired constraints is not the best model on the clean test split, but it is more stable when CSI is missing or noisy. It maintains 82.44\% Top-1 accuracy when CSI is unavailable and 83.93\% Top-1 accuracy under Gaussian CSI noise. This behavior suggests that physics-aware regularization can improve robustness even when it does not maximize clean-test accuracy.
 
-Overall, the results show that camera images are the most effective single input modality for beam prediction in this dataset. Proxy CSI and geometry features can improve or stabilize performance when they are fused carefully. The best Top-3 and Top-5 accuracies of 99.65\% and 99.91\%, respectively, are especially important for practical beam management, since the base station can limit beam search to only a few candidate beams and thereby reduce beam training overhead in real-time 6G drone communication.
+Overall, the best result of this work is obtained by the Image + CSI model, with 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. This final result is used as the main reported performance throughout the discussion. The very high Top-3 and Top-5 accuracies are especially important for practical beam management, since the base station can limit beam search to only a few candidate beams and thereby reduce beam training overhead in real-time 6G drone communication.
 
