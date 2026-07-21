@@ -1,0 +1,23 @@
+\begin{table}[!t]
+\caption{Related Works and Proposed Beam Prediction Solution}
+\label{tab:five_paper_limitations}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{p{0.20\columnwidth}p{0.25\columnwidth}p{0.25\columnwidth}p{0.24\columnwidth}}
+\hline
+\textbf{Paper} & \textbf{Method} & \textbf{Limitation} & \textbf{Our Solution} \\
+\hline
+Rezaie et al. (2021) & Location- and orientation-aided 3D beam selection & Ray-tracing simulation; no real RGB image or image--CSI fusion & Real DeepSense 6G drone data with RGB image, proxy CSI, and geometry features \\
+\hline
+Charan et al. (2022) & Vision-position multimodal beam prediction & Mainly vehicular setting; no proxy CSI fusion for UAV beam prediction & Drone-focused Image + CSI fusion with 86.57\% Top-1 and 99.91\% Top-5 accuracy \\
+\hline
+Charan et al. (2022) & Position and camera aided drone beam prediction & ResNet-50 only; 32-beam downsampling; no proxy CSI or robustness test & EfficientNet-B3, higher-resolution beam output, proxy CSI fusion, and missing/noisy modality tests \\
+\hline
+Ahmad et al. (2023) & Vision-assisted real-world 6G drone beam prediction & Image/GPS-oriented; no explicit proxy CSI comparison & CSI-only, image-only, Image + CSI, Image + CSI + Geometry, and PINN variants compared \\
+\hline
+LSTM beam prediction (2025) & SE-LSTM future beam prediction using image/GPS sensing & Future-step tracking focus; no clean proxy CSI fusion and robustness comparison & Current-beam Image + CSI classifier with robustness analysis under blocked image, missing CSI, and CSI noise \\
+\hline
+\end{tabular}
+\end{table}

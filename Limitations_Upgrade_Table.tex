@@ -1,0 +1,30 @@
+\begin{table*}[!t]
+\caption{Limitations of the Reference Study and Upgrades in the Present Work}
+\label{tab:limitations_upgrades}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{p{0.20\textwidth}p{0.29\textwidth}p{0.30\textwidth}p{0.15\textwidth}}
+\hline
+\textbf{Aspect} & \textbf{Limitation in the Reference Study~\cite{charan2022drone}} & \textbf{Upgrade in the Present Work} & \textbf{Observed Outcome} \\
+\hline
+Radio-domain input & The reference study uses image and position-related sensing modalities, but it does not use CSI or CSI-derived radio features as a model input. & Added geometry-derived proxy CSI features, including CSI magnitude, phase-related features, path-loss proxy, and channel real/imaginary proxy components. & CSI-only baseline achieved 60.32\% Top-1, showing that the proxy CSI contains useful beam-direction information. \\
+\hline
+Multimodal fusion & The reference comparison is mainly modality-wise, such as image-only and position/height/distance based prediction. It does not evaluate direct image--CSI fusion. & Implemented Image + CSI fusion by combining EfficientNet-B3 visual features with proxy CSI features. & Best result: 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. \\
+\hline
+Beam-label resolution & The original 64-element received-power vector is downsampled to a 32-beam classification problem. This simplifies the beam selection task. & Kept a higher-resolution beam prediction setting with 64 or 65 output classes, depending on the model configuration. & The model still achieved higher clean-test Top-1 accuracy than the reference result while predicting over a larger beam space. \\
+\hline
+Vision backbone & The reference vision-aided model uses ResNet-50 as the image classifier. & Replaced the image backbone with EfficientNet-B3 and used refined transfer-learning based training. & Image-only model achieved 85.43\% Top-1 and 99.82\% Top-5 accuracy; Image + CSI improved this to 86.57\% Top-1. \\
+\hline
+Robustness evaluation & The reference paper reports standard Top-\textit{k} accuracy and analyzes height/speed effects, but it does not test missing modality, blocked camera, low-light image, CSI noise, or NLOS-like degradation. & Added robustness/failure-case evaluation for blocked camera, low-light images, missing CSI, NLOS-like CSI attenuation with geometry perturbation, and Gaussian CSI noise. & The evaluation identifies modality-specific failure modes and shows that image-based models are sensitive to visual degradation while CSI-only models are sensitive to CSI corruption. \\
+\hline
+Physics-aware regularization & The reference approach is purely data-driven and does not include physics-inspired constraints in the learning objective. & Added an EfficientNet-B3 fusion model with low-weight physics-inspired loss terms for smoothness, path-loss, and phase consistency. & The PINN-style model is not the best clean-test model, but it is more stable under missing/noisy CSI, keeping 82.44\% Top-1 with missing CSI and 83.93\% Top-1 under CSI noise. \\
+\hline
+Model comparison scope & The reference compares image, position, position + height, and position + height + distance. & Expanded the comparison to CSI-only, image-only, Image + CSI, Image + CSI + Geometry, and EfficientNet-B3 + PINN loss. & The expanded comparison shows that Image + CSI is the best clean-test configuration. \\
+\hline
+Practical beam search implication & The reference demonstrates reduced beam training overhead, but the best result is reported mainly from vision-aided prediction. & The present work reports the best Top-3 and Top-5 performance from the Image + CSI model. & A Top-5 accuracy of 99.91\% means the base station can search only a small candidate beam set instead of scanning the full codebook. \\
+\hline
+\end{tabular}
+\end{table*}
+
