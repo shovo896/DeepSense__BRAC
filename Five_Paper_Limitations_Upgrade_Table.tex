@@ -9,15 +9,15 @@
 \hline
 \textbf{Paper} & \textbf{Method} & \textbf{Limitation} & \textbf{Our Solution} \\
 \hline
-Rezaie et al. (2021) & Location- and orientation-aided 3D beam selection & Ray-tracing simulation; no real RGB image or image--CSI fusion & Real DeepSense 6G drone data with RGB image, proxy CSI, and geometry features \\
+Jiang and Alkhateeb (2022)~\cite{jiang2022computer} & Computer-vision aided beam tracking & Beam tracking focus; no drone-specific image--CSI beam classification & Drone beam prediction with RGB image, proxy CSI, and geometry fusion \\
 \hline
-Charan et al. (2022) & Vision-position multimodal beam prediction & Mainly vehicular setting; no proxy CSI fusion for UAV beam prediction & Drone-focused Image + CSI fusion with 86.57\% Top-1 and 99.91\% Top-5 accuracy \\
+Charan et al. (2022)~\cite{charan2022drone} & Position and camera aided drone beam prediction & ResNet-50 only; 32-beam downsampling; no proxy CSI or robustness test & EfficientNet-B3, higher-resolution beam output, proxy CSI fusion, and missing/noisy modality tests \\
 \hline
-Charan et al. (2022) & Position and camera aided drone beam prediction & ResNet-50 only; 32-beam downsampling; no proxy CSI or robustness test & EfficientNet-B3, higher-resolution beam output, proxy CSI fusion, and missing/noisy modality tests \\
+Ahmad et al. (2023)~\cite{ahmad2023vision} & Vision-assisted real-world 6G drone beam prediction & Image/GPS-oriented; no explicit proxy CSI comparison & CSI-only, image-only, Image + CSI, Image + CSI + Geometry, and PINN variants compared \\
 \hline
-Ahmad et al. (2023) & Vision-assisted real-world 6G drone beam prediction & Image/GPS-oriented; no explicit proxy CSI comparison & CSI-only, image-only, Image + CSI, Image + CSI + Geometry, and PINN variants compared \\
+Charan and Alkhateeb (2024)~\cite{charan2024sensing} & Sensing-aided 6G drone beam prediction and tracking & Focuses on position/vision sensing and demonstration; no proxy CSI robustness study & Adds proxy CSI fusion and explicit robustness analysis for missing/degraded modalities \\
 \hline
-LSTM beam prediction (2025) & SE-LSTM future beam prediction using image/GPS sensing & Future-step tracking focus; no clean proxy CSI fusion and robustness comparison & Current-beam Image + CSI classifier with robustness analysis under blocked image, missing CSI, and CSI noise \\
+Zarei et al. (2025)~\cite{zarei2025lstm} & LSTM-based future beam prediction using image/GPS sensing & Future-step tracking focus; no clean proxy CSI fusion and robustness comparison & Current-beam Image + CSI classifier with robustness analysis under blocked image, missing CSI, and CSI noise \\
 \hline
 \end{tabular}
 \end{table}

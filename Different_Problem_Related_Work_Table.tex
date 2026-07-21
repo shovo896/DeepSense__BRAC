@@ -1,0 +1,24 @@
+\begin{table}[!t]
+\caption{Related Works Solving Different Beam Management Problems}
+\label{tab:different_problem_related_work}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{p{0.22\columnwidth}p{0.25\columnwidth}p{0.24\columnwidth}p{0.23\columnwidth}}
+\hline
+\textbf{Paper} & \textbf{Problem Solved / Method} & \textbf{Limitation for Our Work} & \textbf{Our Upgrade} \\
+\hline
+Morais et al. (2023)~\cite{morais2023position} & Position-aided beam prediction using real GPS and mmWave data & GPS-only sensing is affected by position error and does not use visual or CSI-based context & Fuse camera image with proxy CSI for stronger spatial and radio awareness \\
+\hline
+Jiang et al. (2023)~\cite{jiang2023lidar} & LiDAR-aided current and future beam prediction in real-world V2I mmWave links & Requires LiDAR sensing and targets vehicle-to-infrastructure, not drone image--CSI prediction & Use lower-cost RGB image plus geometry-derived proxy CSI on drone data \\
+\hline
+Luo et al. (2023)~\cite{luo2023radar} & Radar-aided V2V mmWave beam tracking with real-world demonstration & Radar-based tracking focuses on V2V mobility and does not study camera/proxy-CSI fusion & Evaluate multimodal drone beam classification with robustness to missing/noisy inputs \\
+\hline
+Jiang and Alkhateeb (2022)~\cite{jiang2022computer} & Computer-vision aided beam tracking from visual sensing history & Beam tracking focus; not designed as current optimal-beam classification for UAV communication & Predict current drone beam using EfficientNet-B3 image features and proxy CSI fusion \\
+\hline
+Charan et al. (2022)~\cite{charan2022drone} & Position and camera aided beam prediction for real-world 6G drone communication & Uses ResNet-50, 32-beam downsampling, and no proxy CSI or robustness analysis & Add EfficientNet-B3, higher-resolution beam output, Image + CSI fusion, and failure-case tests \\
+\hline
+\end{tabular}
+\end{table}
+
