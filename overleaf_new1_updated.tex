@@ -159,9 +159,48 @@ The proxy branch is an MLP with two 256-unit hidden layers, batch normalization,
 
 The geometry branch applies LayerNorm and maps the 15 inputs through 128 units to a 96-dimensional embedding. This embedding is concatenated with the refined 256-dimensional image--proxy feature, producing a 352-dimensional late-fusion vector. The final classifier uses LayerNorm, dropout, and fully connected layers of widths 768 and 384 before the 32-logit output. During this final stage, the previously learned image--proxy network is frozen and only the geometry encoder and final classifier are optimized. This staged strategy prevents the relatively small geometry branch from destabilizing the already learned visual representation.
 
-\subsection{Optimization and Evaluation}
+\subsection{Staged Training Procedure}
+Algorithm~\ref{alg:staged_training} summarizes the complete fitting and evaluation pipeline. Auxiliary image-only and proxy-only classifiers are used only to initialize their respective encoders; they are removed before multimodal fusion.
+
+\begin{algorithm}[t]
+\caption{Staged Training of the Multimodal Beam Predictor}
+\label{alg:staged_training}
+\begin{algorithmic}[1]
+\REQUIRE Fixed fitting set $\mathcal{D}_{\mathrm{fit}}$, official test set $\mathcal{D}_{\mathrm{test}}$, and $Q=32$ beams
+\ENSURE Trained predictor $f_{\boldsymbol{\Theta}}$ and Top-$k$ scores
+\STATE Align image and position records by sample index
+\STATE Construct $y_i$, $\mathbf{g}_i$, and $\mathbf{c}_i$ using \eqref{eq:beam-label}--\eqref{eq:proxy}
+\STATE Fit all normalization parameters using $\mathcal{D}_{\mathrm{fit}}$ only
+\FOR{$e=1$ to $20$}
+    \STATE Update the unfrozen image encoder and image head using AdamW
+\ENDFOR
+\FOR{$e=1$ to $100$}
+    \STATE Update the proxy encoder and its auxiliary head using AdamW
+\ENDFOR
+\STATE Remove the auxiliary heads and freeze the image and proxy encoders
+\FOR{$e=1$ to $20$}
+    \STATE Update the image--proxy fusion head using cross-entropy
+\ENDFOR
+\STATE Freeze the learned image--proxy network
+\FOR{$e=1$ to $32$}
+    \STATE Update the geometry encoder and final head using smoothed cross-entropy
+    \STATE Apply cosine annealing and clip the gradient norm to $1.0$
+\ENDFOR
+\STATE Evaluate $f_{\boldsymbol{\Theta}}$ on $\mathcal{D}_{\mathrm{test}}$ for $k\in\{1,3,5\}$
+\RETURN $f_{\boldsymbol{\Theta}}$ and $\operatorname{Acc@}k$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experimental Setup}
+\label{sec:experimental_setup}
+
+\subsection{Reproducibility and Data Protocol}
+The experiments are implemented in Python using PyTorch and the \texttt{timm} EfficientNet implementation in a Google Colab runtime with CUDA acceleration. The pseudorandom seed is fixed to 42. All runs use the aligned fixed partitions described in Section~\ref{sec:methodology}: 6,832 training, 3,416 validation, and 1,139 official test samples. Hyperparameters are selected using the training and validation partitions without consulting the test set. The two development partitions are then combined into the 10,248-sample fitting set used by Algorithm~\ref{alg:staged_training}; the official test set remains untouched until final evaluation. Mini-batches contain 16 samples. Training images use the stochastic augmentation pipeline in Section~\ref{sec:methodology}, whereas validation and test images use deterministic resizing and center cropping. Geometry standardization and proxy-feature min--max scaling are fitted exclusively on the fitting data.
+
+\subsection{Optimization Protocol}
 Training uses batches of 16. The image-only branch is trained for 20 epochs with AdamW, using learning rates of $5\times10^{-5}$ for the unfrozen backbone and $3\times10^{-4}$ for the head. The proxy-only MLP is trained for 100 epochs with learning rate $3\times10^{-4}$ and weight decay $10^{-3}$. The image--proxy fusion head is then trained for 20 epochs with its two encoders frozen, AdamW learning rate $3\times10^{-4}$, and weight decay $10^{-4}$. Finally, the geometry fusion head is trained for 32 epochs with learning rate $4\times10^{-4}$, weight decay $10^{-4}$, cosine annealing, and gradient norm clipping at 1.0.
 
+\subsection{Loss and Evaluation Metrics}
 For the final stage, cross-entropy with label smoothing $\epsilon=0.03$ is used:
 \begin{equation}
  \mathcal{L}_{\mathrm{CE}}=-\frac{1}{N}\sum_{i=1}^{N}\sum_{q=0}^{Q-1}
