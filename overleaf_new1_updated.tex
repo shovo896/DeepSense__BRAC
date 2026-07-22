@@ -1,0 +1,190 @@
+\documentclass[9pt,shortpaper,twoside,web]{ieeecolor2}
+\usepackage{generic}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\markboth{\journalname, VOL. XX, NO. XX, XXXX 2026}
+{Author \MakeLowercase{\textit{et al.}}: Efficient Multimodal Beam Prediction for 6G UAV Communications}
+
+\begin{document}
+
+\title{Efficient Multimodal Beam Prediction for Real-World 6G UAV Communications via Camera and Geometry-Derived Proxy CSI Fusion}
+
+\author{First A. Author, Second B. Author, and Third C. Author
+\thanks{This paragraph of the first footnote will contain the date on
+which you submitted your paper for review, along with sponsor and
+financial support acknowledgment.}
+\thanks{F. A. Author, S. B. Author, and T. C. Author are with the
+Department of Biomedical Engineering, [University Name], [City], [State],
+[Country] (e-mail: author@university.edu).}}
+
+\maketitle
+
+\begin{abstract}
+This paper develops a multimodal beam-selection framework for real-world millimeter-wave unmanned aerial vehicle communications. The method combines RGB observations encoded by EfficientNet-B3 with a compact geometry representation and a deterministic proxy-channel representation derived from the drone position. The proxy features lift position into distance-, direction-, phase-, and attenuation-inspired coordinates; they are not presented as measured channel state information. A staged late-fusion network is trained and evaluated on the fixed image, position, and beam-label partitions of DeepSense~6G Scenario~23. The framework targets accurate 32-beam classification while avoiding direct instantaneous channel estimation and additional LiDAR or radar hardware.
+\end{abstract}
+
+\begin{IEEEkeywords}
+6G, beam prediction, drone communication, EfficientNet-B3, multimodal learning, millimeter-wave, proxy CSI, UAV.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{S}ixth-generation (6G) wireless systems are expected to support highly mobile platforms such as unmanned aerial vehicles (UAVs), autonomous transportation systems, aerial sensing networks, and integrated sensing-and-communication services. Millimeter-wave (mmWave) and sub-terahertz links can provide the bandwidth required by these applications, but their high propagation loss necessitates large antenna arrays and narrow directional beams. In a UAV link, three-dimensional motion, changing orientation, and rapid variations in range and elevation force the serving beam to be updated frequently. Exhaustive codebook sweeping consequently consumes radio resources, increases access latency, and shortens the time available for payload transmission. The first real-world position- and camera-aided drone study established sensing-assisted learning as a practical route to lowering this overhead \cite{charan2022drone}.
+
+Progress in this area has been accelerated by DeepSense~6G, which provides time-aligned real-world communication and sensing measurements, including mmWave received power, RGB images, GPS, LiDAR, and radar across diverse deployment scenarios \cite{alkhateeb2023deepsense}. Its drone-focused Scenario~23 contains coexisting camera observations, practical position information, and beam-sweep measurements. These data permit beam selection to be formulated as supervised classification: environmental and geometric observations are mapped to the index of the beam that maximizes received power. They also expose effects that are difficult to reproduce faithfully with ray-tracing alone, including sensor noise, calibration error, background clutter, and irregular flight trajectories.
+
+Position is an attractive side-information source because GPS is already available on most aerial platforms. Morais \emph{et al.} quantified the utility and limitations of practical GPS for real-world beam prediction and showed that localization quality and evaluation criteria materially affect the inferred communication benefit \cite{morais2023position}. Charan \emph{et al.} subsequently fused vision and position on a real mmWave dataset, demonstrating that the two modalities encode complementary scene and user-location information \cite{charan2022multimodal}. Nevertheless, coordinate-only models cannot directly observe blockage or background geometry, and narrow codebooks can turn even a small localization error into an adjacent-beam classification error.
+
+Camera sensing supplies richer environmental context without requiring active ranging hardware. Jiang and Alkhateeb used visual sequences to track future beams in a real mmWave deployment, showing that RGB observations can sharply reduce conventional beam-training overhead \cite{jiang2022vision}. For UAV communication, Ahmad \emph{et al.} combined drone localization from images with position models and a stacking-based meta-learner \cite{ahmad2023vision}. These studies motivate strong visual encoders, but they also reveal practical challenges: the aerial terminal may occupy only a small image region, illumination and viewpoint vary, and an image-only network must infer metric geometry indirectly from pixels.
+
+Other sensing modalities offer complementary tradeoffs. LiDAR-aided prediction captures explicit three-dimensional structure and has supported current and future beam prediction in real vehicle-to-infrastructure links \cite{jiang2023lidar}. Radar-aided tracking provides range, angle, and Doppler cues and has been demonstrated in real vehicle-to-vehicle mmWave experiments \cite{luo2023radar}. These sensors can be highly informative, yet they introduce hardware, calibration, processing, and power costs that may be undesirable for a lightweight deployment. The recent extended study of sensing-aided drone communication further confirms the value of camera and GPS observations for both current and future beam alignment in real UAV links \cite{charan2025sensing}.
+
+The preceding literature leaves a useful design space between raw position-only inference and systems that depend on additional active sensors or measured instantaneous CSI. This work investigates that space by coupling an efficient image backbone with two representations of the same positional observation: a geometry vector that preserves spatial and motion cues, and a compact proxy-channel vector that nonlinearly lifts range and direction into attenuation- and phase-inspired coordinates. Importantly, the latter is a deterministic feature transformation rather than measured or estimated CSI. The goal is not to reconstruct the physical channel, but to provide the classifier with structured nonlinear coordinates that are difficult for a shallow position branch to learn from limited data.
+
+The main contributions are summarized as follows:
+\begin{enumerate}
+    \item We construct an aligned image--position learning pipeline for DeepSense~6G Scenario~23 and retain the 32-beam target definition adopted by the reference drone study.
+    \item We develop a staged EfficientNet-B3 architecture that first learns image and proxy-channel representations, refines their joint feature, and finally incorporates a separate geometry embedding through late fusion.
+    \item We define the proxy-channel transformation explicitly and distinguish it from measured CSI, preventing the deterministic position lifting from being interpreted as an additional sensing modality.
+    \item We adopt reproducible preprocessing, train-only normalization, fixed data partitions, and Top-$k$ evaluation, while supporting image-only, proxy-only, image--proxy, and full-fusion comparisons.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related_work}
+
+Table~\ref{tab:related_work_2022_2025} retains the five studies used in the earlier comparison and extends the analysis with eight additional papers published from 2022 to 2025. The enlarged comparison covers current- and future-beam prediction, position and vision fusion, UAV-specific visual encoders, LiDAR and radar sensing, environment semantics, multi-candidate scenes, and the DeepSense~6G measurement foundation. Across these studies, the closest common objective is to reduce beam sweeping by learning from side information. The proposed method differs by combining an efficient RGB encoder with an explicitly disclosed position-derived proxy-channel lifting, a separate motion-aware geometry branch, and a train--test drift audit.
+
+\begin{table*}[t]
+\caption{Related Work From 2022--2025: Retained Five-Paper Comparison and Eight Additional Studies}
+\label{tab:related_work_2022_2025}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabularx}{\textwidth}{p{0.15\textwidth}p{0.22\textwidth}p{0.27\textwidth}X}
+\hline
+\textbf{Paper} & \textbf{Method} & \textbf{Limitation for the Present Task} & \textbf{Connection / Upgrade in This Work} \\
+\hline
+Jiang and Alkhateeb (2022)~\cite{jiang2022vision} & Visual sequence-to-sequence future-beam tracking & Tracking-focused and not designed for current UAV image--proxy classification & Uses a current-beam UAV classifier with image, proxy-channel, and geometry inputs \\
+Charan \emph{et al.} (2022)~\cite{charan2022drone} & Real-world UAV prediction from camera or position & ResNet-50 and separate sensing branches; no proxy-channel or drift analysis & Adds EfficientNet-B3, staged fusion, and split-drift auditing \\
+Ahmad \emph{et al.} (2023)~\cite{ahmad2023vision} & YOLO-based vision/position models with stacking & Depends on detected image regions and GPS-oriented learners & Learns full-frame visual features and fuses structured geometry-derived inputs \\
+Charan and Alkhateeb (2025)~\cite{charan2025sensing} & Current/future sensing-aided UAV prediction and tracking & Camera/GPS sensing without the present proxy-feature and drift study & Adds an explicit proxy transformation and PSI/KS distribution analysis \\
+Zarei \emph{et al.} (2025)~\cite{zarei2025lstm} & LSTM future-beam prediction using images or GPS & Future-step, single-modality comparison & Targets current-beam late fusion while retaining Top-$k$ evaluation \\
+\hline
+Charan \emph{et al.} (2022)~\cite{charan2022multimodal} & Real-world vision--position multimodal fusion & Vehicular setting and direct coordinate fusion & Extends fusion to a drone setting with nonlinear proxy and motion features \\
+Alkhateeb \emph{et al.} (2023)~\cite{alkhateeb2023deepsense} & Large-scale synchronized sensing/communication dataset & Dataset contribution rather than a task-specific fusion architecture & Uses the Scenario~23 fixed partitions with index-aligned modalities \\
+Morais \emph{et al.} (2023)~\cite{morais2023position} & Real-world GPS-aided beam prediction & GPS error and no visual context & Combines pixels with geometry and proxy features derived from position \\
+Jiang \emph{et al.} (2023)~\cite{jiang2023lidar} & LiDAR-aided current/future V2I prediction & Requires active 3-D sensing and targets vehicles & Uses a passive RGB camera and onboard position for UAV prediction \\
+Luo \emph{et al.} (2023)~\cite{luo2023radar} & Radar-aided real-world V2V beam tracking & Dedicated radar hardware and V2V tracking assumptions & Avoids radar and performs current-beam UAV classification \\
+Zarei \emph{et al.} (2023)~\cite{zarei2023seresnet} & SE-ResNet50 visual UAV beam prediction & Image-only model without positional or proxy fusion & Couples an efficient visual backbone with two structured position views \\
+Yang \emph{et al.} (2023)~\cite{yang2023semantics} & Environment-semantic beam/blockage prediction & Simulation-oriented semantic pipeline and user-ID requirement & Evaluates direct multimodal classification on real Scenario~23 measurements \\
+Charan \emph{et al.} (2025)~\cite{charan2025multicandidate} & Camera-based real-world multi-candidate beam prediction & V2I user-identification focus rather than UAV motion drift & Studies UAV motion features and quantifies train--test distribution shift \\
+\hline
+\end{tabularx}
+\end{table*}
+
+\section{Methodology}
+\label{sec:methodology}
+
+\subsection{System Model and Beam-Label Construction}
+We consider the real-world UAV link used in DeepSense~6G Scenario~23. The stationary unit contains an RGB camera and a 16-element phased-array receiver operating in the 60-GHz band, while the drone carries a quasi-omnidirectional transmitter, GPS receiver, and inertial sensors \cite{charan2022drone,alkhateeb2023deepsense}. Let $\mathcal{F}=\{\mathbf{f}_q\}_{q=0}^{Q-1}$ denote the receiver codebook. For sample $i$, the optimal beam is the codeword that maximizes the measured receive power,
+\begin{equation}
+ y_i=\arg\max_{q\in\{0,\ldots,Q-1\}} P_{i,q}.
+ \label{eq:beam-label}
+\end{equation}
+The raw measurement uses an oversampled 64-beam sweep. Following the reference study, every alternate power entry is retained to obtain $Q=32$ effective candidates before applying \eqref{eq:beam-label}. When the task CSV already provides the resulting beam label, its one-based index is converted to zero-based form after range validation; no pairwise floor-division heuristic is applied.
+
+Each learning instance is
+\begin{equation}
+ \mathcal{S}_i=(\mathbf{I}_i,\mathbf{g}_i,\mathbf{c}_i,y_i),
+\end{equation}
+where $\mathbf{I}_i$ is the RGB frame, $\mathbf{g}_i$ is a geometry-and-motion vector, and $\mathbf{c}_i$ is the geometry-derived proxy-channel vector. The classifier $f_{\boldsymbol{\Theta}}$ produces logits $\mathbf{z}_i\in\mathbb{R}^{32}$ and posterior scores $\mathbf{p}_i=\operatorname{softmax}(\mathbf{z}_i)$.
+
+\subsection{Dataset Alignment and Preprocessing}
+Image and position tables are joined through their common sample index, and rows with unresolved images or missing position records are excluded before training. The fixed task partitions contain 6,832 training, 3,416 validation, and 1,139 test examples. After hyperparameter selection, the training and validation portions are combined into 10,248 fitting samples, while the 1,139-example official test partition is retained for evaluation. The output layer contains all 32 codebook candidates; 29 beam classes are observed in the aligned fixed split.
+
+For training, each image is resized to $256\times256$, randomly cropped to $224\times224$ with scale in $[0.90,1.00]$, perturbed using mild brightness, contrast, saturation, and hue jitter, and randomly rotated within $\pm5^{\circ}$. Random erasing is applied with probability $0.10$. Evaluation uses deterministic resizing followed by a $224\times224$ center crop. RGB values are mapped to $[-1,1]$ using channel-wise mean and standard deviation of $0.5$. Horizontal flipping is omitted because left--right orientation carries beam-direction information.
+
+\subsection{Train--Test Data-Drift Audit}
+\label{subsec:drift}
+The fixed fitting and official test partitions are also compared feature by feature to determine whether the evaluation trajectory follows the same distribution as the fitting data. For each of the 26 shared numerical features, we compute the population stability index (PSI), the two-sample Kolmogorov--Smirnov (KS) statistic, and the standardized mean shift. We use the operational PSI bands $\mathrm{PSI}<0.10$ (low), $0.10\leq\mathrm{PSI}<0.25$ (moderate), and $\mathrm{PSI}\geq0.25$ (high).
+
+The audit identifies two high-drift motion features, speed (PSI $=0.473$, KS $=0.273$) and $\Delta x$ (PSI $=0.308$, KS $=0.128$), while $\Delta y$ is at the moderate/high boundary (PSI $=0.249$, KS $=0.131$). The other 23 features are in the low-drift band; for example, heading, $\sin(\mathrm{heading})$, and $xy$ have PSI values below $0.025$. The beam-label distributions remain similar, with a Jensen--Shannon divergence of $0.0081$. Thus, the detected shift is concentrated in inter-frame motion rather than in the complete geometry/proxy feature space or the label marginal. This distinction is important when interpreting test performance: the fixed split tests robustness to a different motion profile, but it should not be described as evidence of unrestricted cross-scenario generalization.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{data_drift_top_features.png}
+    \caption{Train--test distributions of the six features with the largest PSI values. Speed and $\Delta x$ exhibit high drift, $\Delta y$ is moderate, and the remaining displayed geometry features show low drift.}
+    \label{fig:data_drift}
+\end{figure*}
+
+\subsection{Geometry and Proxy-Channel Features}
+Let $(x_i,y_i^{\mathrm{pos}})$ denote the two coordinates available for sample $i$. The 15-dimensional geometry vector is
+\begin{align}
+ r_i &= \sqrt{x_i^2+(y_i^{\mathrm{pos}})^2}, &
+ \theta_i &= \operatorname{atan2}(y_i^{\mathrm{pos}},x_i),\\
+ \Delta x_i &= x_i-x_{i-1}, &
+ \Delta y_i &= y_i^{\mathrm{pos}}-y_{i-1}^{\mathrm{pos}},\\
+ v_i &= \sqrt{(\Delta x_i)^2+(\Delta y_i)^2}, &
+ \psi_i &= \operatorname{atan2}(\Delta y_i,\Delta x_i),
+\end{align}
+followed by
+\begin{multline}
+ \mathbf{g}_i=[x_i,y_i^{\mathrm{pos}},r_i,\theta_i,\sin\theta_i,\cos\theta_i,
+ x_i^2,(y_i^{\mathrm{pos}})^2,x_i y_i^{\mathrm{pos}},\\
+ \Delta x_i,\Delta y_i,v_i,\psi_i,\sin\psi_i,\cos\psi_i]^{\mathsf T}.
+ \label{eq:geometry}
+\end{multline}
+Temporal differences are computed only after sorting each partition by sample index. Geometry features are standardized using means and standard deviations fitted on the fitting partition.
+
+To expose nonlinear distance and direction structure, we define a normalized reference wavelength $\lambda_0=1$, an attenuation-inspired term $a_i=(r_i+\varepsilon)^{-1}$, and a phase-inspired term $\phi_i=2\pi r_i/\lambda_0$. The 11-dimensional raw proxy vector is
+\begin{multline}
+ \widetilde{\mathbf{c}}_i=[r_i,x_i,y_i^{\mathrm{pos}},\theta_i,\sin\theta_i,\cos\theta_i,
+ \phi_i,a_i,\log(1+r_i),\\
+ a_i\cos\phi_i,a_i\sin\phi_i]^{\mathsf T}.
+ \label{eq:proxy}
+\end{multline}
+Component magnitudes are min--max normalized with extrema fitted only on the fitting data to obtain $\mathbf{c}_i\in[0,1]^{11}$. Equation~\eqref{eq:proxy} is a feature lifting of position. It neither estimates the complex propagation channel nor uses CSI measurements as an inference-time input; the terms ``attenuation'' and ``phase'' describe the structure of the transformation only.
+
+\subsection{Staged Multimodal Network}
+Fig.~\ref{fig:architecture} summarizes the proposed network. The image branch uses an ImageNet-pretrained EfficientNet-B3 backbone \cite{tan2019efficientnet}. Its early stem and first block are frozen during image-only adaptation, while later blocks and a 512-unit classification head are fine-tuned. Global pooled visual features form a 1,536-dimensional embedding.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{Architec.png}
+    \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
+    \label{fig:architecture}
+\end{figure*}
+
+The proxy branch is an MLP with two 256-unit hidden layers, batch normalization, GELU activations, and dropout. After proxy-only training, its final classification layer is removed and the resulting 256-dimensional hidden representation is retained. The first fusion stage concatenates the 1,536-dimensional image feature and the 256-dimensional proxy feature. A LayerNorm--MLP head maps the 1,792-dimensional vector through 512 units to a refined 256-dimensional image--proxy representation.
+
+The geometry branch applies LayerNorm and maps the 15 inputs through 128 units to a 96-dimensional embedding. This embedding is concatenated with the refined 256-dimensional image--proxy feature, producing a 352-dimensional late-fusion vector. The final classifier uses LayerNorm, dropout, and fully connected layers of widths 768 and 384 before the 32-logit output. During this final stage, the previously learned image--proxy network is frozen and only the geometry encoder and final classifier are optimized. This staged strategy prevents the relatively small geometry branch from destabilizing the already learned visual representation.
+
+\subsection{Optimization and Evaluation}
+Training uses batches of 16. The image-only branch is trained for 20 epochs with AdamW, using learning rates of $5\times10^{-5}$ for the unfrozen backbone and $3\times10^{-4}$ for the head. The proxy-only MLP is trained for 100 epochs with learning rate $3\times10^{-4}$ and weight decay $10^{-3}$. The image--proxy fusion head is then trained for 20 epochs with its two encoders frozen, AdamW learning rate $3\times10^{-4}$, and weight decay $10^{-4}$. Finally, the geometry fusion head is trained for 32 epochs with learning rate $4\times10^{-4}$, weight decay $10^{-4}$, cosine annealing, and gradient norm clipping at 1.0.
+
+For the final stage, cross-entropy with label smoothing $\epsilon=0.03$ is used:
+\begin{equation}
+ \mathcal{L}_{\mathrm{CE}}=-\frac{1}{N}\sum_{i=1}^{N}\sum_{q=0}^{Q-1}
+ \left[(1-\epsilon)\mathbb{1}(q=y_i)+\frac{\epsilon}{Q}\right]\log p_{i,q}.
+ \label{eq:ce}
+\end{equation}
+Performance is reported using Top-$k$ accuracy for $k\in\{1,3,5\}$,
+\begin{equation}
+ \operatorname{Acc@}k=\frac{100}{N}\sum_{i=1}^{N}
+ \mathbb{1}\!\left[y_i\in\operatorname{TopK}(\mathbf{p}_i,k)\right].
+ \label{eq:topk}
+\end{equation}
+Top-1 measures exact beam selection, whereas Top-3 and Top-5 quantify the probability that a short refinement sweep contains the optimal beam.
+
+\input{references}
+
+\end{document}
