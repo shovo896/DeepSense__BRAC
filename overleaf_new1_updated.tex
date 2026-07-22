@@ -63,7 +63,7 @@ The main contributions are summarized as follows:
 Table~\ref{tab:related_work_2022_2025} retains the five studies used in the earlier comparison and extends the analysis with eight additional papers published from 2022 to 2025. The enlarged comparison covers current- and future-beam prediction, position and vision fusion, UAV-specific visual encoders, LiDAR and radar sensing, environment semantics, multi-candidate scenes, and the DeepSense~6G measurement foundation. Across these studies, the closest common objective is to reduce beam sweeping by learning from side information. The proposed method differs by combining an efficient RGB encoder with an explicitly disclosed position-derived proxy-channel lifting, a separate motion-aware geometry branch, and a train--test drift audit.
 
 \begin{table*}[t]
-\caption{Related Work From 2022--2025: Retained Five-Paper Comparison and Eight Additional Studies}
+\caption{Five Main Related Studies From 2022--2025}
 \label{tab:related_work_2022_2025}
 \centering
 \scriptsize
@@ -78,15 +78,6 @@ Charan \emph{et al.} (2022)~\cite{charan2022drone} & Real-world UAV prediction f
 Ahmad \emph{et al.} (2023)~\cite{ahmad2023vision} & YOLO-based vision/position models with stacking & Depends on detected image regions and GPS-oriented learners & Learns full-frame visual features and fuses structured geometry-derived inputs \\
 Charan and Alkhateeb (2025)~\cite{charan2025sensing} & Current/future sensing-aided UAV prediction and tracking & Camera/GPS sensing without the present proxy-feature and drift study & Adds an explicit proxy transformation and PSI/KS distribution analysis \\
 Zarei \emph{et al.} (2025)~\cite{zarei2025lstm} & LSTM future-beam prediction using images or GPS & Future-step, single-modality comparison & Targets current-beam late fusion while retaining Top-$k$ evaluation \\
-\hline
-Charan \emph{et al.} (2022)~\cite{charan2022multimodal} & Real-world vision--position multimodal fusion & Vehicular setting and direct coordinate fusion & Extends fusion to a drone setting with nonlinear proxy and motion features \\
-Alkhateeb \emph{et al.} (2023)~\cite{alkhateeb2023deepsense} & Large-scale synchronized sensing/communication dataset & Dataset contribution rather than a task-specific fusion architecture & Uses the Scenario~23 fixed partitions with index-aligned modalities \\
-Morais \emph{et al.} (2023)~\cite{morais2023position} & Real-world GPS-aided beam prediction & GPS error and no visual context & Combines pixels with geometry and proxy features derived from position \\
-Jiang \emph{et al.} (2023)~\cite{jiang2023lidar} & LiDAR-aided current/future V2I prediction & Requires active 3-D sensing and targets vehicles & Uses a passive RGB camera and onboard position for UAV prediction \\
-Luo \emph{et al.} (2023)~\cite{luo2023radar} & Radar-aided real-world V2V beam tracking & Dedicated radar hardware and V2V tracking assumptions & Avoids radar and performs current-beam UAV classification \\
-Zarei \emph{et al.} (2023)~\cite{zarei2023seresnet} & SE-ResNet50 visual UAV beam prediction & Image-only model without positional or proxy fusion & Couples an efficient visual backbone with two structured position views \\
-Yang \emph{et al.} (2023)~\cite{yang2023semantics} & Environment-semantic beam/blockage prediction & Simulation-oriented semantic pipeline and user-ID requirement & Evaluates direct multimodal classification on real Scenario~23 measurements \\
-Charan \emph{et al.} (2025)~\cite{charan2025multicandidate} & Camera-based real-world multi-candidate beam prediction & V2I user-identification focus rather than UAV motion drift & Studies UAV motion features and quantifies train--test distribution shift \\
 \hline
 \end{tabularx}
 \end{table*}
@@ -159,7 +150,7 @@ Fig.~\ref{fig:architecture} summarizes the proposed network. The image branch us
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=\textwidth]{Architec.png}
+    \includegraphics[width=\textwidth]{Architec_cropped.png}
     \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
     \label{fig:architecture}
 \end{figure*}
