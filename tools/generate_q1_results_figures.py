@@ -212,6 +212,72 @@ axes[1].spines["right"].set_visible(False)
 save(fig, "xai_conditioned_attribution_shift.png")
 
 
+# 7) Feature-group suppression severity for the selected image--proxy model.
+suppression_labels = [
+    "Proxy vector\nzeroed",
+    "Visual content\nblack frame",
+    "Visual intensity\n25% brightness",
+    "Proxy precision\nnoise",
+    "Proxy structure\nNLOS-like",
+]
+suppression_drop = np.array([78.05, 41.97, 32.49, 22.04, 2.46])
+suppression_retained = np.array([9.8, 51.5, 62.5, 74.5, 97.2])
+fig, ax = plt.subplots(figsize=(3.50, 2.58))
+yy = np.arange(len(suppression_labels))
+bars = ax.barh(yy, suppression_drop, color=[RED, "#D96B43", ORANGE, "#E6A23C", GREEN], height=0.64)
+for bar, drop, retained in zip(bars, suppression_drop, suppression_retained):
+    ax.text(
+        drop + 1.2,
+        bar.get_y() + bar.get_height() / 2,
+        f"{drop:.2f} pp  ({retained:.1f}% retained)",
+        va="center",
+        ha="left",
+        fontsize=6.6,
+    )
+ax.set_yticks(yy, labels=suppression_labels)
+ax.invert_yaxis()
+ax.set_xlabel("Top-1 accuracy drop from clean input (percentage points)")
+ax.set_xlim(0, 101)
+clean_axis(ax)
+save(fig, "results_feature_suppression_drop.png")
+
+
+# 8) Whether fusion outperforms the stronger independently trained fallback.
+best_unimodal = stress[:, :2].max(axis=1)
+fusion_gap = stress[:, 2] - best_unimodal
+fig, ax = plt.subplots(figsize=(3.50, 2.58))
+yy = np.arange(len(conditions))
+gap_colors = [GREEN if value >= 0 else RED for value in fusion_gap]
+bars = ax.barh(yy, fusion_gap, color=gap_colors, height=0.62)
+ax.axvline(0, color="#111827", linewidth=0.9)
+for bar, value in zip(bars, fusion_gap):
+    if value < -40:
+        x_text, align, text_color = value + 5.0, "left", "white"
+    elif value < 0:
+        x_text, align, text_color = value - 1.2, "right", "black"
+    else:
+        x_text, align, text_color = value + 1.2, "left", "black"
+    ax.text(
+        x_text,
+        bar.get_y() + bar.get_height() / 2,
+        f"{value:+.2f}",
+        va="center",
+        ha=align,
+        fontsize=6.8,
+        fontweight="bold",
+        color=text_color,
+    )
+ax.set_yticks(yy, labels=conditions)
+ax.invert_yaxis()
+ax.set_xlabel("Fusion minus best unimodal Top-1 accuracy (pp)")
+ax.set_xlim(-83, 8)
+ax.grid(axis="x", color="#D1D5DB", linewidth=0.55, alpha=0.75)
+ax.set_axisbelow(True)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+save(fig, "results_fusion_fallback_gap.png")
+
+
 print("Generated:")
 for name in [
     "results_ablation_topk.png",
@@ -220,6 +286,8 @@ for name in [
     "results_candidate_reliability.png",
     "xai_global_group_shapley.png",
     "xai_conditioned_attribution_shift.png",
+    "results_feature_suppression_drop.png",
+    "results_fusion_fallback_gap.png",
 ]:
     path = OUT / name
     print(f"  {path.name}: {path.stat().st_size:,} bytes")
