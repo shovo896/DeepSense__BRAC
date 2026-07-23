@@ -185,8 +185,10 @@ where $[\cdot;\cdot]$ denotes concatenation. Encoder freezing turns training int
 \subsection{Staged Training Procedure}
 Algorithm~\ref{alg:staged_training} summarizes the complete fitting and evaluation pipeline. Auxiliary image-only and proxy-only classifiers are used only to initialize their respective encoders; they are removed before multimodal fusion.
 
-\par\medskip
-\noindent\begin{minipage}{\columnwidth}
+\begin{figure}[!t]
+\centering
+\begin{minipage}{\columnwidth}
+\footnotesize
 \refstepcounter{stagedalgorithm}
 \label{alg:staged_training}
 \hrule
@@ -221,10 +223,12 @@ Algorithm~\ref{alg:staged_training} summarizes the complete fitting and evaluati
 \vspace{2pt}
 \hrule
 \end{minipage}
-\par\medskip
+\end{figure}
 
-\par\medskip
-\noindent\begin{minipage}{\columnwidth}
+\begin{figure}[!t]
+\centering
+\begin{minipage}{\columnwidth}
+\footnotesize
 \refstepcounter{stagedalgorithm}
 \label{alg:drift_audit}
 \hrule
@@ -251,7 +255,7 @@ Algorithm~\ref{alg:staged_training} summarizes the complete fitting and evaluati
 \vspace{2pt}
 \hrule
 \end{minipage}
-\par\medskip
+\end{figure}
 
 \section{Experimental Setup}
 \label{sec:experimental_setup}
@@ -285,20 +289,20 @@ Top-1 measures exact beam selection, whereas Top-3 and Top-5 quantify the probab
 Table~\ref{tab:ablation_results} reports the performance extracted from the stored checkpoints of the four implemented model variants. The proxy-only branch reaches 60.32\% Top-1 accuracy, confirming that the position-derived lifting contains substantial beam-direction information despite having no access to measured CSI. The image-only model improves Top-1 accuracy by 25.11 percentage points, which establishes visual context as the dominant single source of information in this fixed scenario.
 
 \begin{table}[t]
-\caption{Best-Observed Accuracy on the Fixed Evaluation Partition}
+\caption{Trained Component Ablation on the Fixed Evaluation Partition}
 \label{tab:ablation_results}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{3.2pt}
+\setlength{\tabcolsep}{2.0pt}
 \renewcommand{\arraystretch}{1.10}
-\begin{tabular}{lccc}
+\begin{tabular}{@{}llcccc@{}}
 \hline
-\textbf{Model} & \textbf{Top-1 (\%)} & \textbf{Top-3 (\%)} & \textbf{Top-5 (\%)} \\
+\textbf{Variant} & \textbf{Omitted} & \textbf{Top-1} & \textbf{Drop} & \textbf{Top-3} & \textbf{Top-5} \\
 \hline
-Proxy only & 60.32 & 91.04 & 97.72 \\
-Image only & 85.43 & 99.56 & 99.82 \\
-Image + proxy & \textbf{86.57} & \textbf{99.65} & \textbf{99.91} \\
-Image + proxy + geometry & 86.39 & 99.30 & 99.82 \\
+Proxy only & RGB & 60.32 & 26.25 & 91.04 & 97.72 \\
+Image only & Proxy & 85.43 & 1.14 & 99.56 & 99.82 \\
+Image + proxy & Geometry & \textbf{86.57} & \textbf{0.00} & \textbf{99.65} & \textbf{99.91} \\
+Full fusion & None & 86.39 & 0.18 & 99.30 & 99.82 \\
 \hline
 \end{tabular}
 \end{table}
@@ -314,6 +318,29 @@ Fusing the proxy embedding with the visual representation gives the strongest ob
 
 The explicit geometry branch does not improve the best image--proxy configuration: its Top-1 accuracy is 0.18 percentage points lower, and its Top-3 accuracy decreases from 99.65\% to 99.30\%. This small difference should not be interpreted as statistically significant because only one seeded run is available. Nevertheless, the direction of the ablation is informative. The proxy already contains range, direction, and nonlinear functions of position, so the late geometry vector is partly redundant. Moreover, its speed and displacement components are precisely the variables with the largest train--test drift in Section~\ref{subsec:drift}. The result therefore favors the more compact image--proxy predictor for this split, while leaving open whether geometry would help under repeated runs or a cross-trajectory evaluation.
 
+Table~\ref{tab:feature_suppression} complements the separately trained variants with post-hoc interventions on the strongest image--proxy checkpoint. The reported drop is measured relative to its 86.57\% clean Top-1 accuracy. Removing the complete proxy vector is the most damaging intervention, reducing Top-1 accuracy by 78.05 percentage points, while eliminating visual content with a black frame causes a 41.97-point loss. The much smaller 2.46-point reduction under the structured NLOS-like perturbation shows that the network tolerates moderate proxy displacement but not a missing proxy embedding. These are feature-group suppression tests, not leave-one-coordinate-out retraining. Such grouping is appropriate because the 11 proxy coordinates in \eqref{eq:proxy} are deterministic transformations of the same $(x,y)$ record and therefore cannot be interpreted as statistically independent sensors.
+
+\begin{table}[t]
+\caption{Feature-Group Suppression Sensitivity of the Image--Proxy Predictor}
+\label{tab:feature_suppression}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{lccc}
+\hline
+\textbf{Suppressed or Degraded Cue} & \textbf{Top-1} & \textbf{Drop} & \textbf{Retained} \\
+\hline
+None (clean input) & 86.57 & 0.00 & 100.0\% \\
+Visual content (black frame) & 44.60 & 41.97 & 51.5\% \\
+Visual intensity (25\% brightness) & 54.08 & 32.49 & 62.5\% \\
+Proxy vector (all 11 entries zeroed) & 8.52 & \textbf{78.05} & 9.8\% \\
+Proxy structure (NLOS-like shift) & 84.11 & 2.46 & 97.2\% \\
+Proxy precision (noise, $\sigma=0.1$) & 64.53 & 22.04 & 74.5\% \\
+\hline
+\end{tabular}
+\end{table}
+
 \begin{figure*}[t]
     \centering
     \includegraphics[width=0.94\textwidth]{results_candidate_reliability.png}
@@ -322,32 +349,6 @@ The explicit geometry branch does not improve the best image--proxy configuratio
 \end{figure*}
 
 Fig.~\ref{fig:candidate_reliability} makes the candidate-search implication explicit. For the image--proxy model, increasing $k$ from one to three removes 97.4\% of the Top-1 errors, while two additional candidates reduce the residual miss probability to 0.09\%. The proxy-only branch also benefits from shortlisting, but its 2.28\% Top-5 miss probability remains more than 25 times that of image--proxy fusion. These results support a two-stage operating mode in which the network proposes a small ordered list and the radio confirms the final beam within that list.
-
-\subsection{Comparison With Prior Scenario~23 Studies}
-
-Table~\ref{tab:literature_accuracy} positions the observed accuracy against published UAV studies that use DeepSense~6G Scenario~23. It is deliberately not presented as a statistical leaderboard: codebook size, split construction, current-versus-future target, checkpoint selection, and image preprocessing differ across papers. Charan \emph{et al.} report the closest original 32-beam current-selection baseline, whereas the SE-ResNet50 and stacked YOLO/position systems use different architectures and evaluation protocols \cite{charan2022drone,zarei2023seresnet,ahmad2023vision}. The LSTM result is included to show the additional difficulty of future-beam forecasting rather than to imply a direct comparison \cite{zarei2025lstm}.
-
-\begin{table*}[t]
-\caption{Reported Accuracy Comparison With Prior DeepSense~6G Scenario~23 UAV Studies}
-\label{tab:literature_accuracy}
-\centering
-\scriptsize
-\setlength{\tabcolsep}{2.2pt}
-\renewcommand{\arraystretch}{1.10}
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.145\textwidth}>{\raggedright\arraybackslash}p{0.16\textwidth}>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.20\textwidth}ccc>{\raggedright\arraybackslash}X}
-\hline
-\textbf{Study} & \textbf{Prediction Target} & \textbf{Input / Model} & \textbf{Reported Protocol} & \textbf{Top-1} & \textbf{Top-3} & \textbf{Top-5} & \textbf{Comparability Note} \\
-\hline
-Charan \emph{et al.} (2022) \cite{charan2022drone} & Current beam, 32 effective candidates & RGB / ResNet-50 & 8,402 train; 3,602 test & 86.32 & 99.41 & 99.69 & Closest published task; different split and backbone \\
-Zarei \emph{et al.} (2023) \cite{zarei2023seresnet} & Current beam, Scenario~23 & RGB / SE-ResNet50 & Paper-specific Scenario~23 evaluation & \textbf{90.831} & \textbf{99.699} & \textbf{99.935} & Channel-attention image model; protocol differs \\
-Ahmad \emph{et al.} (2023) \cite{ahmad2023vision} & Current beam, 64-class output & YOLO-v5 boxes + position stacking & Mixed 70/30 and 90/10 development splits & 89.10 & $\approx$100 & $\approx$100 & Different target size, detector, and stacking protocol \\
-Zarei \emph{et al.} (2025) \cite{zarei2025lstm} & Future beam, 64 candidates & Five RGB frames / SE-ResNet50+LSTM & Sequence-based future prediction & 68.13 & 95.17 & 98.60 & Different temporal forecasting task \\
-\textbf{This work} & \textbf{Current beam, 32 effective candidates} & \textbf{RGB / EfficientNet-B3 + proxy lifting} & \textbf{10,248 fit; 1,139 fixed evaluation} & 86.57 & 99.65 & 99.91 & Best-observed fixed-split result; no detector or temporal window \\
-\hline
-\end{tabularx}
-\end{table*}
-
-The proposed model does not exceed the reported Top-1 values of the SE-ResNet50 or stacked detector system. Its contribution is instead a detector-free full-frame pipeline, explicit disclosure that the proxy is position-derived rather than measured CSI, and a broader reliability analysis covering drift, modality failure, and attribution. Against the closest original ResNet-50 result, the observed Top-1 accuracy is 0.25 percentage points higher and the Top-5 accuracy is 0.22 points higher, but the split mismatch prevents a superiority claim. The comparison therefore identifies both the competitive accuracy of the compact fusion model and the experimental controls still required for a definitive head-to-head study.
 
 \subsection{Controlled Input-Stress Evaluation}
 
@@ -432,7 +433,7 @@ Four limitations bound the present claims. First, all experiments use one fixed 
 \section{Conclusion}
 \label{sec:conclusion}
 
-This study developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with a transparent position-derived proxy-channel representation and, optionally, an explicit geometry branch. The image--proxy model achieved the strongest best-observed result on the fixed Scenario~23 evaluation partition, reaching 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy lifting improved the image-only Top-1 result by 1.14 percentage points, whereas the additional geometry branch did not provide a further gain. Literature comparison shows competitive candidate-list accuracy but also prevents a state-of-the-art claim because published protocols and target sizes differ. Feature-level auditing localized the principal split shift to motion variables, controlled stress tests exposed complementary failure modes, and group-Shapley analysis attributed 54.28 and 29.17 percentage points to image and proxy information under clean input while identifying negative proxy attribution under missing or noisy conditions. Future work will therefore prioritize validation-only checkpoint selection, repeated-seed and cross-scenario evaluation, modality-dropout training, uncertainty-aware gating, and edge-device latency and energy measurements. These steps are necessary to convert high fixed-split accuracy into reliable real-time UAV beam management.
+This study developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with a transparent position-derived proxy-channel representation and, optionally, an explicit geometry branch. The image--proxy model achieved the strongest best-observed result on the fixed Scenario~23 evaluation partition, reaching 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy lifting improved the image-only Top-1 result by 1.14 percentage points, whereas the additional geometry branch did not provide a further gain. Feature-group suppression showed that zeroing the proxy vector causes a 78.05-point Top-1 loss, substantially larger than the 41.97-point loss produced by removing visual content with a black frame. Feature-level auditing localized the principal split shift to motion variables, controlled stress tests exposed complementary failure modes, and group-Shapley analysis attributed 54.28 and 29.17 percentage points to image and proxy information under clean input while identifying negative proxy attribution under missing or noisy conditions. Future work will therefore prioritize validation-only checkpoint selection, repeated-seed and cross-scenario evaluation, modality-dropout training, uncertainty-aware gating, and edge-device latency and energy measurements. These steps are necessary to convert high fixed-split accuracy into reliable real-time UAV beam management.
 
 \balance
 \input{references}
