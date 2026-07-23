@@ -341,6 +341,15 @@ Proxy precision (noise, $\sigma=0.1$) & 64.53 & 22.04 & 74.5\% \\
 \end{tabular}
 \end{table}
 
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{results_feature_suppression_drop.png}
+    \caption{Feature-group suppression severity for the selected image--proxy predictor. Each bar shows the clean Top-1 accuracy minus the perturbed accuracy on the fixed 1,139-sample evaluation partition; parenthetical values report the fraction of clean accuracy retained.}
+    \label{fig:feature_suppression_drop}
+\end{figure}
+
+Fig.~\ref{fig:feature_suppression_drop} exposes a strongly asymmetric dependence on the two modalities. Complete proxy removal is almost twice as damaging as eliminating visual content, whereas the structured NLOS-like shift preserves 97.2\% of the clean-input accuracy. The result does not imply that RGB is unimportant: the image-only model remains highly accurate when trained independently. Instead, it shows that the learned fusion head has assigned the proxy embedding a critical role and is poorly calibrated for its complete absence.
+
 \begin{figure*}[t]
     \centering
     \includegraphics[width=0.94\textwidth]{results_candidate_reliability.png}
@@ -389,9 +398,18 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
     \label{fig:accuracy_retention}
 \end{figure}
 
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{results_fusion_fallback_gap.png}
+    \caption{Fusion reliability gap relative to the stronger independently trained unimodal predictor under each input condition. Positive values favor fusion; negative values quantify the loss relative to the best available single-modality fallback.}
+    \label{fig:fusion_fallback_gap}
+\end{figure}
+
 The heatmap in Fig.~\ref{fig:robustness_heatmap} shows that the two modalities fail in markedly different ways. Under a black image, the image-only accuracy falls to 23.18\%, whereas the fused model retains 44.60\%; at 25\% brightness, fusion retains 54.08\% compared with 25.37\% for the image-only branch. The proxy therefore supplies useful fallback information under visual degradation, although conventional concatenation does not recover the full 60.32\% proxy-only performance when the camera is completely uninformative. This gap indicates cross-modal co-adaptation rather than an input-quality-aware fallback policy.
 
-The reciprocal failure is more severe. Zeroing the proxy vector reduces the fused model from 86.57\% to 8.52\%, even though the independently trained image model remains at 85.43\%. A zero vector is outside the normal joint feature manifold, and the fusion head was not trained with modality dropout; consequently, this experiment diagnoses brittleness of the deployed fusion interface rather than absence of visual information. Gaussian proxy noise similarly lowers fused accuracy to 64.53\%. By contrast, the synthetic NLOS-like perturbation produces only a 2.46-point decrease because the unmodified image still conveys most of the decision signal. Fig.~\ref{fig:accuracy_retention} normalizes these changes by the clean performance of each model: image--proxy fusion retains 62.5\% of its clean accuracy in low light and 74.5\% under proxy noise, but only 9.8\% when the proxy is zeroed. These observations motivate reliability-aware feature gating, modality-presence indicators, and random modality masking during training.
+The reciprocal failure is more severe. Zeroing the proxy vector reduces the fused model from 86.57\% to 8.52\%, even though the independently trained image model remains at 85.43\%. A zero vector is outside the normal joint feature manifold, and the fusion head was not trained with modality dropout; consequently, this experiment diagnoses brittleness of the deployed fusion interface rather than absence of visual information. Gaussian proxy noise similarly lowers fused accuracy to 64.53\%. By contrast, the synthetic NLOS-like perturbation produces only a 2.46-point decrease because the unmodified image still conveys most of the decision signal. Fig.~\ref{fig:accuracy_retention} normalizes these changes by the clean performance of each model: image--proxy fusion retains 62.5\% of its clean accuracy in low light and 74.5\% under proxy noise, but only 9.8\% when the proxy is zeroed.
+
+Fig.~\ref{fig:fusion_fallback_gap} applies a stricter reference point by comparing fusion with the stronger independently trained unimodal predictor in each condition. Fusion provides a 1.14-point gain only on clean inputs; every perturbation reverses that advantage. The deficit is 15.72 points for a black frame, 6.24 points at 25\% brightness, and 76.91 points when the proxy is zeroed. Even the relatively mild NLOS-like shift leaves fusion 1.32 points below the unchanged image-only branch. This pattern demonstrates that static concatenation does not automatically route decisions toward the healthier modality and motivates reliability-aware gating, explicit modality-presence indicators, and random modality masking during training.
 
 \subsection{Explainable Multimodal Attribution Analysis}
 \label{subsec:xai}
