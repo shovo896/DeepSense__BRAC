@@ -10,6 +10,7 @@
 \usepackage{tabularx}
 \usepackage{balance}
 \usepackage{float}
+\usepackage{placeins}
 \usepackage{microtype}
 \newcounter{stagedalgorithm}
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
@@ -434,7 +435,7 @@ Unlike pixel-level saliency, this diagnostic explains the measured value of a co
 
 Fig.~\ref{fig:xai_global_shapley} assigns 54.28 percentage points to the image branch and 29.17 points to the proxy branch. These values are not the standalone accuracies; they are interaction-aware allocations of the joint 86.57\% result. The image therefore accounts for approximately 65.0\% of the performance above chance, while the proxy accounts for 35.0\%. This agrees with the ablation result that vision is the dominant clean-input modality, while quantifying the non-negligible contribution of structured position lifting.
 
-\begin{figure}[H]
+\begin{figure}[!t]
     \centering
     \includegraphics[width=\columnwidth]{xai_conditioned_attribution_shift.png}
     \caption{Corruption-conditioned group-Shapley diagnostics. (a) Signed modality contributions, where a negative value indicates that the corrupted branch reduces coalition accuracy. (b) Image-minus-proxy attribution dominance for the corresponding conditions.}
@@ -462,7 +463,7 @@ Finally, the Shapley values used here are functional attributions defined by mea
 The drift audit and the performance ablation provide complementary evidence. The beam-label marginal is stable ($D_{\mathrm{JS}}=0.0081$), so the evaluation set is not difficult merely because a different subset of beams dominates. Instead, the principal shift is concentrated in speed, $\Delta x$, and $\Delta y$. This localization helps explain why adding motion-aware geometry does not improve the image--proxy model, but it does not establish causality: the geometry variant may also be affected by redundancy, optimizer choice, or single-run variance.
 
 Four limitations bound the present claims. First, all experiments use one fixed real-world scenario, one partition, and one pseudorandom seed; cross-site, cross-weather, and repeated-seed generalization remain unmeasured. Second, best checkpoints were retained while monitoring the official evaluation partition, which can optimistically bias model comparison. A definitive study should preserve a training-only validation set for model selection and evaluate the test partition once. Third, the input-stress conditions are synthetic and deterministic, so they do not quantify robustness to the full distribution of real camera failures or radio propagation changes. Fourth, inference latency, memory, energy consumption, and beam-training overhead have not been measured on an edge platform. Accordingly, the reported 0.18-point difference between the two fusion variants is descriptive, and no statistical-superiority or deployment-readiness claim is made.
-
+\FloatBarrier
 \section{Conclusion}
 \label{sec:conclusion}
 
