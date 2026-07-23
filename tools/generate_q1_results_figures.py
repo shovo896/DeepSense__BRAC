@@ -187,7 +187,7 @@ save(fig, "xai_global_group_shapley.png")
 phi = np.zeros((len(conditions), 2), dtype=float)
 for i in range(len(conditions)):
     phi[i] = two_group_shapley(stress[i, 1], stress[i, 0], stress[i, 2], chance)
-fig, axes = plt.subplots(1, 2, figsize=(7.12, 2.65), gridspec_kw={"width_ratios": [1.32, 1.0], "wspace": 0.46})
+fig, axes = plt.subplots(2, 1, figsize=(3.50, 5.05), gridspec_kw={"height_ratios": [1.34, 1.0], "hspace": 0.48})
 limit = float(np.ceil(np.abs(phi).max() / 10.0) * 10.0)
 im = axes[0].imshow(phi, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
 axes[0].set_xticks([0, 1], labels=[r"Image $\phi$", r"Proxy $\phi$"])
@@ -195,14 +195,14 @@ axes[0].set_yticks(np.arange(len(conditions)), labels=conditions)
 for i in range(phi.shape[0]):
     for j in range(phi.shape[1]):
         axes[0].text(j, i, f"{phi[i, j]:+.1f}", ha="center", va="center", fontsize=7.1, color="white" if abs(phi[i, j]) > 0.62 * limit else "black")
-cbar = fig.colorbar(im, ax=axes[0], fraction=0.047, pad=0.03)
+cbar = fig.colorbar(im, ax=axes[0], fraction=0.050, pad=0.03)
 cbar.set_label("Contribution (pp)", labelpad=3)
 axes[0].set_title("(a) Conditioned modality attributions")
 dominance = phi[:, 0] - phi[:, 1]
 bar_colors = [BLUE if value >= 0 else ORANGE for value in dominance]
 axes[1].barh(np.arange(len(conditions)), dominance, color=bar_colors)
 axes[1].axvline(0, color="#111827", linewidth=0.8)
-axes[1].set_yticks(np.arange(len(conditions)), labels=[])
+axes[1].set_yticks(np.arange(len(conditions)), labels=conditions)
 axes[1].invert_yaxis()
 axes[1].set_xlabel(r"Image dominance, $\phi_I-\phi_P$ (pp)")
 axes[1].set_title("(b) Attribution dominance")
