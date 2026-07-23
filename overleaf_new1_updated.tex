@@ -9,7 +9,7 @@
 \usepackage{array}
 \usepackage{tabularx}
 \usepackage{balance}
-\usepackage{placeins}
+\usepackage{float}
 \newcounter{stagedalgorithm}
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
@@ -399,7 +399,7 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
     \label{fig:accuracy_retention}
 \end{figure}
 
-\begin{figure}[t]
+\begin{figure}[H]
     \centering
     \includegraphics[width=\columnwidth]{results_fusion_fallback_gap.png}
     \caption{Fusion reliability gap relative to the stronger independently trained unimodal predictor under each input condition. Positive values favor fusion; negative values quantify the loss relative to the best available single-modality fallback.}
@@ -424,7 +424,7 @@ To explain the global contribution of each input group over the complete evaluat
 \end{equation}
 Unlike pixel-level saliency, this diagnostic explains the measured value of a complete sensing branch and allocates the image--proxy interaction equally under the Shapley axioms. It is consequently reproducible from the full-partition ablation scores and does not depend on a selectively chosen visualization sample.
 
-\begin{figure}[t]
+\begin{figure}[H]
     \centering
     \includegraphics[width=\columnwidth]{xai_global_group_shapley.png}
     \caption{XAI-I: global group-Shapley decomposition of clean Top-1 accuracy. Image and proxy contribute 54.28 and 29.17 percentage points beyond the 3.125\% chance baseline, summing exactly to the 86.57\% joint result.}
@@ -433,14 +433,27 @@ Unlike pixel-level saliency, this diagnostic explains the measured value of a co
 
 Fig.~\ref{fig:xai_global_shapley} assigns 54.28 percentage points to the image branch and 29.17 points to the proxy branch. These values are not the standalone accuracies; they are interaction-aware allocations of the joint 86.57\% result. The image therefore accounts for approximately 65.0\% of the performance above chance, while the proxy accounts for 35.0\%. This agrees with the ablation result that vision is the dominant clean-input modality, while quantifying the non-negligible contribution of structured position lifting.
 
-\begin{figure}[!t]
+\begin{figure}[H]
     \centering
     \includegraphics[width=\columnwidth]{xai_conditioned_attribution_shift.png}
-    \caption{XAI-II: corruption-conditioned group-Shapley explanations. (a) Signed modality contribution under each input condition; a negative value means that the corrupted modality lowers the coalition accuracy. (b) Image-minus-proxy attribution dominance for the same rows.}
+    \caption{XAI-II: corruption-conditioned group-Shapley explanations. (a) Signed modality contribution under each input condition; a negative value means that the corrupted modality lowers coalition accuracy. (b) Image-minus-proxy attribution dominance for the same rows.}
     \label{fig:xai_conditioned_shapley}
 \end{figure}
 
 The conditioned explanation in Fig.~\ref{fig:xai_conditioned_shapley} reveals a structured attribution shift. When the image is black, its contribution contracts from 54.3 to 2.2 points and the proxy contribution rises to 39.3 points; at 25\% brightness the corresponding values are 8.0 and 43.0 points. Conversely, a zeroed proxy receives a strongly negative attribution of $-37.6$ points, and Gaussian proxy noise receives $-3.2$ points. The negative signs are important: the fusion head does not merely ignore an invalid proxy but can be driven away from the decision supported by the image branch. Under the NLOS-like perturbation, the image contribution rises to 67.5 points and keeps the joint prediction stable. The XAI analysis therefore converts the stress-test accuracy drops into a modality-level explanation and directly motivates learned quality gates or uncertainty-weighted fusion.
+
+\subsection{Operational and Reliability Implications}
+\label{subsec:operational_implications}
+
+The ablation, stress, and attribution results describe different aspects of the same predictor and should be interpreted jointly. On clean input, the image branch supplies approximately 65\% of the performance above chance according to the group-Shapley allocation, and image-only inference is only 1.14 percentage points below image--proxy fusion. These observations establish vision as the stronger standalone predictor. They do not conflict with the severe failure observed after proxy zeroing. The latter measures the behavior of a jointly trained fusion head under an out-of-distribution intervention, rather than the marginal information content of position. Consequently, the 78.05-point suppression loss is evidence of learned cross-modal dependence, not evidence that the proxy is intrinsically more informative than the image.
+
+The Top-$k$ results also admit a concrete beam-management interpretation. Retaining the three highest-scoring candidates examines only $3/32=9.375\%$ of the available codebook while preserving the correct beam for 99.65\% of the evaluation records. On the 1,139-sample partition, this corresponds to approximately four residual candidate-set misses. A five-candidate list raises coverage to 99.91\%, or approximately one miss, while still discarding 27 of the 32 beams before radio confirmation. Thus, Top-3 operation offers a 90.625\% reduction in the candidate set relative to exhaustive search, whereas Top-5 offers an 84.375\% reduction with a smaller miss probability. These percentages quantify candidate reduction only; end-to-end training time, switching latency, and link-recovery delay remain dependent on the air-interface protocol and were not measured in the present experiments.
+
+The controlled corruptions identify when a fixed concatenation interface is likely to be unsafe. Visual degradation is partially recoverable because the proxy branch remains informative, but the fused predictor still trails the proxy-only model by 15.72 points for a black frame and 6.24 points at 25\% brightness. The reverse case is more critical: a zeroed proxy makes fusion 76.91 points worse than the intact image-only fallback. An operational system should therefore distinguish an unavailable modality from a physically valid low-valued observation. A modality-presence flag, branch-wise uncertainty estimate, or explicit input-quality score can provide this distinction before fusion. Random modality masking and corruption-aware training can then expose the fusion head to the failure states that were absent from the clean training distribution.
+
+These findings favor reliability-aware routing over unconditional feature concatenation. One practical design is to retain independently usable image and proxy heads, estimate their confidence separately, and invoke the fusion head only when both inputs pass quality checks. Such a policy would make the unimodal results in Table~\ref{tab:stress_results} actionable fallbacks rather than diagnostic baselines. The present data are sufficient to motivate this architecture but not to select a confidence threshold: that decision requires validation-only calibration, expected calibration error, negative log-likelihood, and risk--coverage analysis under naturally occurring camera and radio faults. Reporting those quantities alongside Top-$k$ accuracy would separate ranking quality from confidence reliability, which is essential when an incorrect high-confidence beam decision can trigger avoidable alignment overhead.
+
+Finally, the Shapley values used here are functional attributions defined by measured prediction performance; they are not causal effects of physical sensors. The proxy coordinates are deterministic transformations of the same position record, and the corruption tests alter groups of correlated features. The analysis therefore supports conclusions about model reliance and failure propagation, but it cannot establish that changing a particular coordinate would physically cause the predicted beam to change by the attributed amount. A stronger validation protocol should combine trajectory-disjoint evaluation, repeated random seeds, confidence intervals, and naturally collected blockage or sensor-loss sequences. This distinction between predictive explanation and causal explanation is necessary for a defensible real-world deployment claim.
 
 \subsection{Drift-Aware Interpretation and Threats to Validity}
 \label{subsec:validity}
@@ -449,14 +462,11 @@ The drift audit and the performance ablation provide complementary evidence. The
 
 Four limitations bound the present claims. First, all experiments use one fixed real-world scenario, one partition, and one pseudorandom seed; cross-site, cross-weather, and repeated-seed generalization remain unmeasured. Second, best checkpoints were retained while monitoring the official evaluation partition, which can optimistically bias model comparison. A definitive study should preserve a training-only validation set for model selection and evaluate the test partition once. Third, the input-stress conditions are synthetic and deterministic, so they do not quantify robustness to the full distribution of real camera failures or radio propagation changes. Fourth, inference latency, memory, energy consumption, and beam-training overhead have not been measured on an edge platform. Accordingly, the reported 0.18-point difference between the two fusion variants is descriptive, and no statistical-superiority or deployment-readiness claim is made.
 
-\FloatBarrier
-
 \section{Conclusion}
 \label{sec:conclusion}
 
 This study developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with a transparent position-derived proxy-channel representation and, optionally, an explicit geometry branch. The image--proxy model achieved the strongest best-observed result on the fixed Scenario~23 evaluation partition, reaching 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy lifting improved the image-only Top-1 result by 1.14 percentage points, whereas the additional geometry branch did not provide a further gain. Feature-group suppression showed that zeroing the proxy vector causes a 78.05-point Top-1 loss, substantially larger than the 41.97-point loss produced by removing visual content with a black frame. Feature-level auditing localized the principal split shift to motion variables, controlled stress tests exposed complementary failure modes, and group-Shapley analysis attributed 54.28 and 29.17 percentage points to image and proxy information under clean input while identifying negative proxy attribution under missing or noisy conditions. Future work will therefore prioritize validation-only checkpoint selection, repeated-seed and cross-scenario evaluation, modality-dropout training, uncertainty-aware gating, and edge-device latency and energy measurements. These steps are necessary to convert high fixed-split accuracy into reliable real-time UAV beam management.
 
-\clearpage
 \balance
 \input{references}
 

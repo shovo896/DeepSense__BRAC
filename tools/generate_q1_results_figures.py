@@ -212,6 +212,62 @@ axes[1].spines["right"].set_visible(False)
 save(fig, "xai_conditioned_attribution_shift.png")
 
 
+# 6b) Unified, publication-width XAI summary used to avoid stacked float-only pages.
+fig, axes = plt.subplots(
+    1, 3,
+    figsize=(7.12, 2.58),
+    gridspec_kw={"width_ratios": [1.00, 1.14, 0.94], "wspace": 0.58},
+)
+
+# Panel (a): clean-input global decomposition.
+steps_short = ["Chance", "Image", "Proxy", "Joint"]
+bottoms = [0.0, chance, chance + image_phi, 0.0]
+heights = [chance, image_phi, proxy_phi, 86.57]
+bars = axes[0].bar(
+    np.arange(4), heights, bottom=bottoms,
+    color=[LIGHT_GREY, BLUE, ORANGE, GREEN], width=0.64,
+    edgecolor="white", linewidth=0.6,
+)
+levels = [chance, chance + image_phi, 86.57]
+for i in range(2):
+    axes[0].plot([i + 0.32, i + 1 - 0.32], [levels[i], levels[i]], color=GREY, linewidth=0.8, linestyle=":")
+for i, (bar, height, bottom) in enumerate(zip(bars, heights, bottoms)):
+    label = f"{height:+.1f}" if i in (1, 2) else f"{height:.1f}"
+    if i in (1, 2):
+        axes[0].text(bar.get_x() + bar.get_width() / 2, bottom + height / 2, label, ha="center", va="center", fontsize=6.6, fontweight="bold", color="white")
+    else:
+        axes[0].text(bar.get_x() + bar.get_width() / 2, bottom + height + 1.2, label, ha="center", va="bottom", fontsize=6.6, fontweight="bold")
+axes[0].set_ylabel("Accuracy / contribution (pp)")
+axes[0].set_ylim(0, 94)
+axes[0].set_xticks(np.arange(4), labels=steps_short)
+axes[0].set_title("(a) Global group-Shapley")
+clean_axis(axes[0])
+
+# Panel (b): corruption-conditioned signed attributions.
+im = axes[1].imshow(phi, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
+axes[1].set_xticks([0, 1], labels=[r"Image $\phi$", r"Proxy $\phi$"])
+axes[1].set_yticks(np.arange(len(conditions)), labels=conditions)
+for i in range(phi.shape[0]):
+    for j in range(phi.shape[1]):
+        axes[1].text(j, i, f"{phi[i, j]:+.1f}", ha="center", va="center", fontsize=6.5, color="white" if abs(phi[i, j]) > 0.62 * limit else "black")
+cbar = fig.colorbar(im, ax=axes[1], fraction=0.050, pad=0.03)
+cbar.set_label("Contribution (pp)", labelpad=2)
+axes[1].set_title("(b) Conditioned attributions")
+
+# Panel (c): relative modality dominance.
+bar_colors = [BLUE if value >= 0 else ORANGE for value in dominance]
+axes[2].barh(np.arange(len(conditions)), dominance, color=bar_colors)
+axes[2].axvline(0, color="#111827", linewidth=0.8)
+axes[2].set_yticks(np.arange(len(conditions)), labels=[])
+axes[2].invert_yaxis()
+axes[2].set_xlabel(r"Image dominance (pp)")
+axes[2].set_title("(c) Attribution dominance")
+axes[2].grid(axis="x", color="#D1D5DB", linewidth=0.55, alpha=0.75)
+axes[2].spines["top"].set_visible(False)
+axes[2].spines["right"].set_visible(False)
+save(fig, "xai_unified_multimodal_explanation.png")
+
+
 # 7) Feature-group suppression severity for the selected image--proxy model.
 suppression_labels = [
     "Proxy vector\nzeroed",
@@ -286,6 +342,7 @@ for name in [
     "results_candidate_reliability.png",
     "xai_global_group_shapley.png",
     "xai_conditioned_attribution_shift.png",
+    "xai_unified_multimodal_explanation.png",
     "results_feature_suppression_drop.png",
     "results_fusion_fallback_gap.png",
 ]:
