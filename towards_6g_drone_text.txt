@@ -1,0 +1,500 @@
+                                                                                                                                                                    2022 IEEE Global Communications Conference: Selected Areas in Communications: Aerial Communications
+
+
+
+
+                                                                                                                                                             Towards Real-World 6G Drone Communication:
+                                                                                                                                                              Position and Camera Aided Beam Prediction
+                                                                                                                                                             Gouranga Charan, Andrew Hredzak, Christian Stoddard, Benjamin Berrey, Madhav Seth, Hector Nunez,
+                                                                                                                                                                                                      Ahmed Alkhateeb
+                                                                                                                                                                      School of Electrical, Computer, and Energy Engineering, Arizona State University
+                                                                                                                                                                     Emails: {gcharan, ahredzak, cstodda2, bberrey, mseth2, hanunez, alkhateeb}@asu.edu
+
+                                                                                                                                                          Abstract—Millimeter-wave (mmWave) and terahertz (THz)                         overhead. Initial approaches focused on three main directions:
+                                                                                                                                                       communication systems typically deploy large antenna arrays                      (i) Beam training with adaptive beam codebook [3], [4], (ii)
+GLOBECOM 2022 - 2022 IEEE Global Communications Conference | 978-1-6654-3540-6/22/$31.00 ©2022 IEEE | DOI: 10.1109/GLOBECOM48099.2022.10000718
+
+
+
+
+                                                                                                                                                       to guarantee sufficient receive signal power. The beam training                  compressive channel estimation by leveraging channel sparsity
+                                                                                                                                                       overhead associated with these arrays, however, make it hard
+                                                                                                                                                       for these systems to support highly-mobile applications such as                  [4], and (iii) designing beam tracking solutions [5]. In beam
+                                                                                                                                                       drone communication. To overcome this challenge, this paper                      training, the optimal beam at the transmitter and receiver is
+                                                                                                                                                       proposes a machine learning based approach that leverages                        obtained using exhaustive or adaptive beam training, incurring
+                                                                                                                                                       additional sensory data, such as visual and positional data, for                 a large beam-training overhead and is not suitable for highly-
+                                                                                                                                                       fast and accurate mmWave/THz beam prediction. The developed                      mobile multi-user scenarios [3], [4]. By leveraging the inherent
+                                                                                                                                                       framework is evaluated on a real-world multi-modal mmWave
+                                                                                                                                                       drone communication dataset comprising co-existing camera,                       sparsity of mmWave channels, [4] formulates the mmWave
+                                                                                                                                                       practical GPS, and mmWave beam training data. The proposed                       channel estimation as a sparse reconstruction problem. Al-
+                                                                                                                                                       sensing-aided solution achieves a top-1 beam prediction accuracy                 though the compressive channel estimation techniques help
+                                                                                                                                                       of 86.32% and close to 100% top-3 and top-5 accuracies,                          in reducing the beam training overhead, they can typically
+                                                                                                                                                       while considerably reducing the beam training overhead. This                     save only one order of magnitude in the training overhead.
+                                                                                                                                                       highlights a promising solution for enabling highly-mobile 6G
+                                                                                                                                                       drone communications.                                                            Further, for these solutions, the training overhead scales with
+                                                                                                                                                          Index Terms—Millimeter wave, drone, sensing, deep learning,                   the number of antennas, reducing the impact for systems with
+                                                                                                                                                       computer vision, position, camera, beam selection.                               large antenna arrays. Next, [5] proposed an extended Kalman
+                                                                                                                                                                                                                                        filter-based (EKF) channel tracking solution to maintain the
+                                                                                                                                                                                 I. I NTRODUCTION                                       communication link between the basestation and mobile user.
+                                                                                                                                                                                                                                        Although such an EKF-based beam tracking approach helps in
+                                                                                                                                                          Future wireless communication systems in 5G-advanced,                         minimizing the beam training overhead, they can only predict
+                                                                                                                                                       6G, and beyond will need to reliably support higly-mobile                        beams for a short future time window and their performance is
+                                                                                                                                                       devices such as drones and autonomous vehicles. Drones (and                      normally limited in NLOS scenarios. The limitations of these
+                                                                                                                                                       unmanned aerial vehicles (UAVs)) [1] are envisioned to form                      approaches motivate the development of more efficient beam
+                                                                                                                                                       the basic building block of next-generation aerial networks and                  prediction approaches.
+                                                                                                                                                       are the key to enable futuristic applications such as extending                      Leveraging machine learning (ML) to address the beam pre-
+                                                                                                                                                       the coverage of mmWave/sub-THz wireless networks, support-                       diction task has gained increasing interest in the last few years
+                                                                                                                                                       ing latency-critical applications, and enhancing the capabilties                 [6], [9]–[12]. These solution mainly focus on leveraging the
+                                                                                                                                                       of security monitoring systems. In order to satisfy the high data                additional information to provide awareness about the wireless
+                                                                                                                                                       rate requirements of these novel applications, the drones will                   environment. In [6], the authors propose to utilize the receive
+                                                                                                                                                       need to be equipped with mmWave/THz [2] transceivers and                         wireless signature to predict the optimal beam indices at the
+                                                                                                                                                       deploy large antenna arrays. Carefully adjusting the narrow                      basestation. Such a solution, though promising, is limited to a
+                                                                                                                                                       beams of these arrays at both the transmitters and receivers                     single-user setting. Position information was leveraged in [9],
+                                                                                                                                                       is essential to guarantee sufficient receive SNR. Adjusting                      [10] to predict the optimal beam index. Although the solutions
+                                                                                                                                                       these narrow beams, however, is typically associated with large                  can help in reducing the training overhead, relying only on
+                                                                                                                                                       training overhead which scales with the number of anten-                         location alone might result in inaccurate predictions due to
+                                                                                                                                                       nas. Furthermore, the three dimensional motion along with                        the inherent errors associated with the GPS data. In [11],
+                                                                                                                                                       the highly mobile nature of the drone necessitates frequent                      [12], we proposed to leverage the visual data (captured by
+                                                                                                                                                       update to the optimal beam index, which further increases                        camera) to predict the optimal beam indices. These solutions,
+                                                                                                                                                       the beam training overhead. This motivates looking for new                       however, are based on synthetic data and focused on scenarios
+                                                                                                                                                       approaches to overcome the challenges and enable highly-                         with humans, vehicles, or robots as the transmitter, where the
+                                                                                                                                                       mobile mmWave/THz drone communication.                                           users typically move in easy to predict mobility patterns in two
+                                                                                                                                                          In recent years, several solutions [3]–[8] have been de-                      dimensions. In general, vehicles or robots tend to travel in the
+                                                                                                                                                       veloped to overcome the beamforming/channel estimation                           azimuthal plane without any change in the elevation during
+                                                                                                                                                       978-1-6654-3540-6/22 © 2022 IEEE                                                 movement. Drones or UAVs have six degrees of freedom,
+
+
+
+                                                                                                                                                                                                                                  2951
+                                                                                                                                                 Authorized licensed use limited to: Aviation and Aerospace University Bangladesh (AAUB). Downloaded on March 04,2026 at 04:55:34 UTC from IEEE Xplore. Restrictions apply.
+                    2022 IEEE Global Communications Conference: Selected Areas in Communications: Aerial Communications
+
+
+                                                                                                          equipped with a GPS receiver capable of collecting real-
+                                              Drone Sensory Data [GPS position, Height, Distance]
+                                                                                                          time position information. The adopted communication system
+                                                                                                          employs OFDM transmission with K subcarriers and a cyclic
+                                                                                  Deep Neural Network     prefix of length D. To serve the mobile user, the basestation
+                                      Predicted Beam Index
+                                                                        Optimal
+                                                                                                          is assumed to employ a pre-defined beamforming codebook
+                                                                                                          F = {fq }Q q=1 , where fq ∈ C
+                                                                                                                                         M ×1
+                                                                                                                                               and Q is the total number of
+                   Height of Flight
+
+
+
+                                                                         Beam
+
+                                              mmWave Base Station                                         beamforming vectors. In the downlink transmission (from the
+                                                with Camera
+                                                                                                          basestation to the drone), if hk [t] ∈ CM ×1 denotes the channel
+                                                                          RGB Images
+                                                                                                          between the basestation and the drone at the kth subcarrier and
+                                                                                                          time t, then the received signal at the drone can be written as
+                                       Projected Distance
+                                                                                                                            yk [t] = hTk [t]fq [t]x + vk [t],          (1)
+      Fig. 1. An illustration of the mmWave basestation serving a drone in a real
+      wireless environment. The basestation utilizes additional sensing data such as                      where f ∈ F is the optimal beamforming vector at time t and
+      RGB images, GPS location of the drone, etc., to predict the optimal beam.                           vk [t] is a noise sample drawn from a complex Gaussian dis-
+                                                                                                          tribution NC (0, σ 2 ). The transmitted complex
+                                                                                                                                                       symbol
+                                                                                                                                                              x∈C
+      three translation, and three rotation, which further increases the                                  need to satisfy the following constraint E |x|2 = P , where
+      challenge of predicting the optimal beam index. An important                                        P is the average symbol power. The beamforming vector
+      question that arises is whether the promising results in [11],                                      f ? [t] ∈ F at each time step t is selected to maximize the
+      [12] can be achieved in reality for mmWave drones?                                                  average receive SNR and is defined as
+         In this paper, we attempt to answer this important question.                                                                      K
+                                                                                                                                       1 X
+      In particular, we propose a deep learning-based sensing-                                                       f ? [t] = argmax      SNR|hTk [t]fq [t]|2 ,       (2)
+      aided solution to reduce the beam training overhead in                                                                  fq [t]∈F K  k=1
+      mmWave/THz drone communication. The main contribution
+                                                                                                          where SNR is the transmit signal-to-noise ratio, SNR = σP2 .
+      of this work can be summarized as follows:
+         • Formulating the sensing-aided beam prediction prob-                                            B. Problem Formulation
+            lem for mmWave/THz drone communication considering                                               Given the system model in Section II-A, if the basestation
+            practical visual and communication models.                                                    wants to select an optimal beam f ? [t] out of its codebook
+         • Developing a novel deep learning-based solution for                                            F to serve the drone, then it can determine this optimal
+            mmWave/THz drone beam prediction by utilizing differ-                                         beam that maximizes the received power based on (2). The
+            ent sensory data such as vision (captured at the basesta-                                     optimum beam is computed by either utilizing the explicit
+            tion) and the position, orientation, height of the drone.                                     channel knowledge which is hard to acquire in mmWave/THz
+         • Providing the first real-world evaluation of sensing-aided                                     systems or by performing an exhaustive search over the
+            drone beam prediction based on our large-scale dataset,                                       beam codebook, which is typically associated with high beam
+            DeepSense 6G [13], that consists of co-existing multi-                                        training overhead. This makes it challenging for mmWave/THz
+            modal sensing and wireless communication data.                                                systems to support the highly-mobile drones. In this paper,
+      Based on the adopted real-world dataset, the developed so-                                          instead of following the conventional beam training approach,
+      lution achieves ≈ 86% top-1 (and close to 100% top-3)                                               we propose to predict the optimal beam index for the
+      beam prediction accuracy. This highlights the capability of                                         transmitter by utilizing the sensory data (position or vi-
+      the proposed sensing-aided beam prediction approaches in                                            sion) collected by the basestation or the drone. In particular,
+      significantly reducing the beam training overhead.                                                  this work assumes the availability of the following sensory
+                                                                                                          data at the basestation: (i) the RGB images captured by a
+                II. S ENSING -A IDED B EAM P REDICTION :                                                  camera installed at the basestation, (ii) the GPS positional
+             S YSTEM M ODEL AND P ROBLEM F ORMULATION                                                     data collected by the drone and fed back to the basestation,
+         This work considers a communication system where a                                               and (iii) the height/distance of the drone in the real wireless
+      mmWave basestation is serving a drone flying at different                                           environment. Formally, we define g[t] ∈ R2 as the two-
+      speeds and heights in a real wireless communication envi-                                           dimensional position vector of the transmitter (consisting of
+      ronment. In this section, we first present the adopted wire-                                        the latitude and longitude information) at time step t. And we
+      less communication system model. Then, we formulate the                                             define X[t] ∈ RW ×H×C as the corresponding RGB image,
+      sensing-aided beam prediction problem.                                                              captured by a camera installed in the basestation at time t,
+                                                                                                          where W , H, and C are the width, height, and the number
+      A. System Model                                                                                     of color channels of the image. Further, let d[t] ∈ R1 and
+         This paper adopts the system model illustrated in Fig. 1,                                        v[t] ∈ R1 denote the height and the distance of the transmitter
+      where a basestation, equipped with an M -element uniform                                            from the stationary unit at time instance t. The objective of
+      linear array (ULA) and an RGB camera, is serving a flying                                           the drone beam prediction task is to find a prediction/mapping
+      drone. The drone carries a single-antenna transmitter and is                                        function fΘ that utilizes the available sensory data, S[t] =
+
+
+
+                                                                                                        2952
+Authorized licensed use limited to: Aviation and Aerospace University Bangladesh (AAUB). Downloaded on March 04,2026 at 04:55:34 UTC from IEEE Xplore. Restrictions apply.
+                           2022 IEEE Global Communications Conference: Selected Areas in Communications: Aerial Communications
+
+
+                                                                                          Vision-Aided Beam Prediction
+
+                                                                             RGB Image
+
+                                           = [Latitude , Longitude]
+
+
+
+
+                                                                                                     Convolution Neural Network
+                                                                                                                                          Top-3 Predicted Beams
+                  Height of Flight
+
+
+
+
+                                                                                          Position-Aided Beam Prediction
+
+                                                                           GPS Position
+                                        mmWave Base Station
+                                          with Camera
+                                                                              Height
+                                      Projected Distance
+                                                                             Distance
+
+
+                                                                                                 Fully-connected Neural Network
+
+
+      Fig. 2. A block diagram showing the proposed solution for both the vision and position-aided beam prediction task. As shown in the figure, the camera
+      installed at the basestation captures real-time images of the drone in the wireless environment. A CNN is then utilized to predict the optimal beam index.
+      The basestation receives the information for the other three sensing data, which is then provided to a fully-connected neural network to predict the beam.
+
+
+
+      {g[t], X[t], d[t], v[t]} to predict (estimate) the optimal beam                                   Selecting the optimal beams in these systems is typically asso-
+      index f̂ [t] ∈ F with high fidelity. The mapping function can                                     ciated with large beam training overhead, which becomes more
+      be formally expressed as                                                                          challenging in high-mobility dynamic wireless environments
+                                                                                                        with moving transmitters, reflectors, and scatters. The highly
+                                                   fΘ : S[t] → f̂ [t].                         (3)      mobile nature with very high flying speeds of the drones
+      In this work, we develop a machine learning model to learn                                        and the added capability of hovering or traveling in a three-
+                                                         U                                              dimensional space further increases the challenges faced in the
+      this prediction function fΘ . Let D = {(Su , fu∗ )}u=1 represent
+      the available dataset consisting of sensing data-beam pairs is                                    mmWave drone communication system. Instead of relying on
+      collected from the real wireless environment, where U is the                                      conventional beam training, this work selects the optimal beam
+      total number of samples in the dataset. Then, the objective                                       index by utilizing additional sensory data. In this paper, the
+      is to maximize the number of correct predictions over all the                                     task of selecting the optimal beam index from a pre-defined
+      sample in D. This can be formally written as                                                      codebook, F , at any coherence time, is defined as the beam
+                                                                                                        prediction task.
+                                                           U
+                                                           Y                   
+                                      ?
+                                     fΘ ? = argmax               P f̂u = fu? |Su ,             (4)         High-frequency systems suffer from large path-loss, which
+                                                   fΘ      u=1                                          makes line-of-sight (LOS) a preferable setting. This depen-
+      where the product in (4) is due to the implicit assumption that                                   dence of both high-frequency communication on LOS oper-
+      the samples in the dataset D are drawn from an independent                                        ation forms the building block of sensing-aided solution. In
+      and identically distribution (i.i.d.). The prediction function is                                 general, the beamforming vectors provide directional infor-
+      parameterized by a set Θ representing the model parameters                                        mation that summarizes dominant signal direction for well-
+      and learned from the dataset D of labeled data samples. Next,                                     calibrated antenna arrays. The beam vectors divide the scene
+      we present our proposed machine learning model for sensing-                                       (spatial dimensions) into multiple (possible overlapping) sec-
+      aided mmWave/THz drone beam prediction.                                                           tors, where each sector is associated with a particular beam
+                                                                                                        value. Therefore, given a pre-defined codebook, the beam
+                 III. S ENSING -A IDED B EAM P REDICTION :                                              prediction task can be transformed into a classification task,
+                       A D EEP L EARNING S OLUTION                                                      where depending on the user location in the wireless environ-
+        In this section, we present an in-depth overview of the                                         ment, a beam index from the codebook is assigned. With this
+      proposed beam prediction solution. First, we present the key                                      motivation, we plan to utilize visual and positional data to
+      idea in Section III-A and then explain the details of our                                         predict the optimal beam indices. The recent advancements
+      proposed solution in Section III-B.                                                               in computer vision and object detection have provided the
+                                                                                                        capability to accurately detect the different objects and extract
+      A. Sensing-Aided Drone Beam Prediction: Key Idea                                                  the user’s relative position in the visual scene. Similarly, for
+        The mmWave/THz communication systems require large                                              any outdoor location, advanced positioning systems such as
+      antenna arrays and use narrow directive beams to guarantee                                        GPS can be used to accurately (with some error margin)
+      sufficient signal power gain. This is primarily to overcome                                       locate a user in the scene. At every time step, the basestation
+      the severe path loss associated with the high-frequency signals.                                  captures a visual image of its environment and receives the
+
+
+
+                                                                                                2953
+Authorized licensed use limited to: Aviation and Aerospace University Bangladesh (AAUB). Downloaded on March 04,2026 at 04:55:34 UTC from IEEE Xplore. Restrictions apply.
+                         2022 IEEE Global Communications Conference: Selected Areas in Communications: Aerial Communications
+
+
+                                                                                                            Unit2 (TX)                                               Unit1 (RX)
+            Thude Park
+                                                                                                                                                      Phased Array
+                                                                                                                                                        Camera
+
+
+
+
+                                                                  DJI M600
+
+                                       FoV                                                                                                               USRP
+
+
+
+                                                                                                     Phased Array
+                                                                                                                                                      WiFi Router
+                                                                                                      Mini USRP
+                               Base Station
+                                                                                                     Raspberry Pi
+
+
+
+
+                                              (a)                                    (b)                                                (c)
+
+      Fig. 3. This figure presents the overview of the DeepSense 6G testbed and the location used in this scenario. (a) Shows the google map top-view of Thude
+      Park utilized for this data collection. Fig. (b) and (c) present the different components of the drone (acting as the transmitter) and the basestation. In (b), we
+      highlight the mmWave phased array attached to the drone transmitting signals to the basestation on the 60 GHz band.
+
+      sensing data such as GPS location, the height, and distance of                       needs to meet two essential requirements: (i) an accurate
+      the transmitter. Instead of performing beam training at every                        and generalizable classifier for the vision-based classification
+      step, the basestation utilizes machine learning models and the                       task and (ii) low computational footprint. The residual neural
+      additional sensory data to predict the optimal beamforming                           network (ResNet) [14] has proven to be highly efficient for
+      vector from a pre-defined codebook.                                                  image classification tasks and, most importantly, addresses the
+                                                                                           two major requirements mentioned above. For this particular
+      B. Proposed Solution                                                                 task, a ResNet-50 [14] model has been selected as the primary
+         In this section, we describe the proposed machine learning-                       choice of CNN. However, instead of training the ResNet model
+      based solutions for sensing-aided beam prediction. First, we                         from scratch on the single candidate beam prediction dataset,
+      present the detailed overview of the proposed position-aided                         we select an ImageNet2012 pre-trained ResNet model as the
+      beam prediction task followed by the details of the vision-                          initial architecture. The model is further modified by removing
+      aided beam prediction task. In Fig. 2, we present the block                          the last fully connected layer and replacing it with a layer
+      diagram of the proposed beam prediction ML model.                                    consisting of Q neurons. The fully connected layer parameters
+         1) Proposed Position-aided Solution: This sub-task en-                            are initialized randomly following a normal distribution with
+      tails the prediction of optimal beam index by leveraging                             zero mean and unit variance. Unlike conventional transfer
+      the positional information of the transmitter. A Multi-Layer                         learning, the ResNet-50 model is fine-tuned end-to-end in a
+      Perceptron (MLP) network is adopted to perform the position-                         supervised fashion, using a labeled dataset.
+      aided beam prediction task. The inputs to the MLP network
+      are the normalized Latitude and Longitude values. The MLP                            IV. T ESTBED D ESCRIPTION AND D EVELOPMENT DATASET
+      network is designed to have two hidden layers with 512 hidden
+                                                                                              In order to evaluate the performance of the proposed
+      units each and an output layer consisting of Q units. ReLU
+                                                                                           sensing-aided mmWave drone prediction solution, we utilize
+      activation function is applied to the output of the hidden layers
+                                                                                           the DeepSense 6G [13] dataset. DeepSense 6G is a real-world
+      in order to introduce non-linearity. Since the position-aided
+                                                                                           multi-modal dataset dedicated to sensing-aided wireless com-
+      beam prediction task is posed as a classification problem as
+                                                                                           munication applications. It contains co-existing multi-modal
+      presented in Section II-B, the softmax function is applied to
+                                                                                           data such as vision, mmWave wireless communication, GPS
+      the final output layer.
+                                                                                           data, LiDAR, Radar collected in a real-wireless environment.
+         In order to perform a comparative evaluation of the different
+                                                                                           This section presents a brief overview of the scenario adopted
+      sensing modalities, we extend the solution to utilize the other
+                                                                                           from the DeepSense 6G dataset, followed by the analysis of
+      sensing data, such as the height and the distance of the drone
+                                                                                           the final development dataset utilized for the sensing-aided
+      from the basestation. For this, along with the normalized
+                                                                                           beam prediction study.
+      GPS data, we provide the normalized height and distance
+      information to the proposed ML model. The rest of the
+                                                                                           A. DeepSense 6G: [Scenario 23]
+      architecture is similar to the solution proposed for the position-
+      alone beam prediction.                                                                  This study adopts Scenario 23 of the DeepSense 6G dataset
+         2) Proposed Vision-aided Solution: In this subsection, we                         specifically designed to study high-frequency wireless com-
+      present our proposed deep learning model for the vision-                             munication applications with drones. The hardware testbed
+      aided beam prediction task. The objective is to learn the                            and the exact location used for collecting these data are
+      prediction function fΘ (X[t]) by utilizing only visual data.                         shown in Fig. 3. The DeepSense testbed 4 is utilized for
+      The ideal choice of the deep learning model for this task, as                        this data collection consisting of a stationary and a mobile
+      mentioned above, is the CNNs. The idea is to utilize CNN to                          unit. The testbed is deployed at the Southwest corner of
+      perform this classification task, i.e., the model learns to map                      the park, as shown in Fig. 3(a). The stationary unit {unit1
+      an image to a beam index. The CNN in the proposed solution                           (RX)} is equipped with a standard-resolution RGB camera,
+
+
+
+                                                                                  2954
+Authorized licensed use limited to: Aviation and Aerospace University Bangladesh (AAUB). Downloaded on March 04,2026 at 04:55:34 UTC from IEEE Xplore. Restrictions apply.
+                   2022 IEEE Global Communications Conference: Selected Areas in Communications: Aerial Communications
+
+
+                                                                                                                                Top-1        Top-2      Top-3       Top-5
+                                     TABLE I
+               D EEP S ENSE 6G S CENARIO 23: D EVELOPMENT DATASET                                           100
+
+
+
+
+                                                                                       Inference Accuracy
+                                                                                                             80
+                                                         Number of Samples
+               Task                  Modality                                                                60
+                                                         Training    Test
+                                                                                                             40
+                                  GPS Position             8402        3602
+                                                                                                             20
+          Sensing-Aided       GPS Position + Height        8402        3602                                       Image          Position              Position-Height      Position-Height-Distance
+                                                                                                                                            Data Modality
+         Beam Prediction          GPS Position
+                                                           8402        3602
+                               + Height + Distance                                     Fig. 4. This figure plots the top-k accuracies (k ∈ (1, 2, 3, 5)) for the
+                                  RGB Image                8402        3602            proposed sensing-aided beam prediction solution. It is observed the vision-
+                                                                                       aided beam prediction solution outperforms the other approaches.
+                                     TABLE II
+          B EAM P REDICTION : D ESIGN AND T RAINING H YPER - PARAMETERS                power vector. The final step in the processing pipeline is
+                                                                                       dividing the dataset into training and test set following a 70-
+        Parameters                       Vision           Position/Combined            30% split. In Table I, we present the details of the development
+                                                                                       datasets for the sensing-aided beam prediction task.
+        ML Model                       ResNet-50            2-layered MLP
+        Batch Size                         32                     32                                                      V. P ERFORMANCE E VALUATION
+        Learning Rate                  1 × 10−4                1 × 10−2                   This section studies the performance of the proposed solu-
+        Learning Rate Decay        epochs 4, 8 and 12    epochs 20, 40 and 80
+                                                                                       tions for the sensing-aided beam prediction task. In the first
+        LR Reduction Factor               0.1                     0.1
+        Total Training Epochs              20                     100
+                                                                                       sub-section, we will present the details of the experimental
+                                                                                       setup. Next, we discuss the performance of the proposed
+                                                                                       solution for the different sub-tasks presented in Section III.
+      and mmWave Phased array. The stationary unit adopts a 16-
+      element (M = 16) 60GHz-band phased array and it receives                         A. Experimental Setup:
+      the transmitted signal using an over-sampled codebook of 64                         Network Training: In this work, we propose to utilize
+      pre-defined beams (Q = 64). The mmWave phased array                              different sensing data modalities to perform the beam pre-
+      and the RGB camera is placed on a table at the height of                         diction task, i.e., position-alone, position and height com-
+      ≈ 1.5 meters from the ground level. Both the camera and                          bined, position, height and distance combined, and visual data.
+      the phased array are facing towards the sky, which helps                         As presented in Section III, different modality-specific deep
+      increase the basestation’s field-of-view (FoV). In this data                     learning models are proposed to perform the sensing-aided
+      collection scenario, the mobile unit {unit2 (TX)} is the RC                      beam prediction task. For the position-alone and the combined
+      drone equipped with a mmWave transmitter, GPS receiver, and                      data modalities, we develop 2-layered fully-connected neural
+      inertial measurement units (IMU). The transmitter consists of                    networks. For the vision-aided approach, the proposed solution
+      a quasi-omni antenna constantly transmitting (omnidirectional)                   adopts a ResNet-50 model to predict the optimal beam indices.
+      at 60 GHz band. In order to increase the diversity of the                        The proposed ML models are trained and validated on the
+      dataset, the drone is flown at varying heights and distances                     task-specific dataset as presented in Section IV-B. The cross-
+      from the basestation with different speeds of flight. For more                   entropy loss with Adam optimizer is used to train the models.
+      information regarding the data collected testbed and setup,                      The details of the hyper-parameters used to fine-tune the
+      please refer to [13].                                                            models are presented in Table II.
+                                                                                          Evaluation Metric: The primary metric adopted to evaluate
+      B. DeepSense 6G: [Development Dataset]                                           the proposed solution is the top-k accuracy. Note that the top-k
+         The evaluation of the proposed sensing-aided beam predic-                     accuracy is defined as the percentage of the test samples where
+      tion solution requires data collected in a real wireless environ-                the optimal ground-truth beam is within the top-k predicted
+      ment with a drone as the mmWave transmitter. In this work, we                    beams. This work presents the top-1, top-2, top-3, and top-5
+      utilize the publicly available scenario 23 of the DeepSense 6G                   accuracies to evaluate the proposed solutions comprehensively.
+      dataset. The different data modalities collected are the RGB
+      images, real-time GPS location, distance, height, speed, and                     B. Numerical Results:
+      orientation of the drone, and a 64 × 1 vector of mmWave                             With the experimental setup described in Section V-A, in
+      received power. The first step involves downsampling the                         this subsection, we study the beam prediction performance
+      64 × 1 power vector to 32 × 1 (Q = 32) by selecting every                        of the proposed solution. In the first set of studies, we
+      alternate sample in the vector. Since the basestation receives                   evaluate the performance of the proposed solutions from a
+      the mmWave signal using an oversampled codebook of 64 pre-                       machine learning perspective, i.e., beam prediction accuracy
+      defined beams, the downsampling does not affect the total area                   per approach, number of samples required for training, etc.
+      covered by the beams. In order to compute the updated optimal                       Beam Prediction Accuracy Comparison: The UE in this
+      beam index for a particular sample, we select the index of                       study is a drone, which brings its own set of challenges, such
+      the beam with maximum received power in the downsampled                          as the six degrees of freedom in motion, the variability of
+
+
+
+                                                                                 2955
+Authorized licensed use limited to: Aviation and Aerospace University Bangladesh (AAUB). Downloaded on March 04,2026 at 04:55:34 UTC from IEEE Xplore. Restrictions apply.
+                                           2022 IEEE Global Communications Conference: Selected Areas in Communications: Aerial Communications
+
+
+                                                      Height <= 40 m        40 m < Height <= 80 m          Height > 80 m
+                                                                                                                                               rate beam prediction in mmWave/THz drone communication
+          Beam Prediction Accuracy   100
+
+                                     80
+                                                                                                                                               systems. To evaluate the efficacy of the proposed solution,
+                                     60                                                                                                        we adopt a real-world multi-modal drone communication
+                                     40                                                                                                        scenario from the DeepSense 6G dataset. We perform an in-
+                                     20                                                                                                        depth evaluation of different sensory modalities and compare
+                                      0
+                                           Image                Position                 Position-Height          Position-Height-Distance     the impact of different sensing data on the beam prediction
+                                                                           Data Modalities
+                                                                                                                                               accuracy. The proposed vision-aided solution achieves top-
+                                                                             (a)
+                                                                                                                                               1 and top-5 accuracies of 86.32% and 99.69%, respectively.
+                                                   Speed <= 10 mph         10 mph < Speed <= 20 mph          Speed > 20 mph
+                                                                                                                                               This highlights the promising gains of leveraging sensory data
+          Beam Prediction Accuracy
+
+
+
+
+                                     100
+
+                                     80                                                                                                        to reduce the beam training overhead in mmWave/THz drone
+                                     60                                                                                                        communication systems.
+                                     40
+
+                                     20                                                                                                                             VII. ACKNOWLEDGMENT
+                                      0
+                                           Image                Position                 Position-Height          Position-Height-Distance       This work is supported in part by the National Science
+                                                                           Data Modalities
+                                                                                                                                               Foundation under Grant No. 2048021.
+                                                                             (b)
+                                                                                                                                                                            R EFERENCES
+      Fig. 5. This figures studies the impact of speed and height on the beam
+      prediction performance of the proposed solutions.                                                                                         [1] L. Bariah, L. Mohjazi, S. Muhaidat, P. C. Sofotasios, G. K. Kurt,
+                                                                                                                                                    H. Yanikomeroglu, and O. A. Dobre, “A prospective look: Key enabling
+      orientation, etc. In Fig. 4 we compare the performance of                                                                                     technologies, applications and open research topics in 6g networks,”
+                                                                                                                                                    2020.
+      the different proposed solutions for the mmWave drone beam                                                                                [2] T. S. Rappaport, Y. Xing, O. Kanhere, S. Ju, A. Madanayake, S. Mandal,
+      prediction task. It is observed in Fig. 4 that the position-                                                                                  A. Alkhateeb, and G. C. Trichopoulos, “Wireless communications and
+      alone approach achieves only ≈ 59% top-1 accuracy. This                                                                                       applications above 100 ghz: Opportunities and challenges for 6g and
+                                                                                                                                                    beyond,” IEEE Access, vol. 7, pp. 78 729–78 757, 2019.
+      is an interesting result as it highlights that for mmWave                                                                                 [3] S. Hur, T. Kim, D. J. Love, J. V. Krogmeier, T. A. Thomas, and
+      communication using drones, position alone might not                                                                                          A. Ghosh, “Multilevel millimeter wave beamforming for wireless back-
+      be sufficient in predicting the optimal beam indices. The                                                                                     haul,” in Proc. of 2011 IEEE GLOBECOM Workshops (GC Wkshps),
+                                                                                                                                                    Houston, TX, 2011, pp. 253–257.
+      combined modalities achieve an improvement of ≈ 10 − 14%                                                                                  [4] A. Alkhateeb, O. El Ayach, G. Leus, and R. Heath, “Channel estimation
+      over the position-alone beam prediction solution. These results                                                                               and hybrid precoding for millimeter wave cellular systems,” IEEE
+      highlight the need for additional sensory data such as the                                                                                    Journal of Selected Topics in Signal Processing, vol. 8, no. 5, pp. 831–
+                                                                                                                                                    846, Oct. 2014.
+      height and distance of the drone from the basestation. Images                                                                             [5] S. Jayaprakasam, X. Ma, J. W. Choi, and S. Kim, “Robust beam-tracking
+      can successfully capture the orientation and location of the                                                                                  for mmwave mobile communications,” IEEE Communications Letters,
+      object in the visual field. This is reflected in the performance                                                                              vol. 21, no. 12, pp. 2654–2657, 2017.
+                                                                                                                                                [6] A. Alkhateeb, S. Alex, P. Varkey, Y. Li, Q. Qu, and D. Tujkovic, “Deep
+      of the vision-aided solution; it achieves a top-1, top-3, and                                                                                 learning coordinated beamforming for highly-mobile millimeter wave
+      top-5 accuracy of 86.32%, 99.41%, and 99.69%.                                                                                                 systems,” IEEE Access, vol. 6, pp. 37 328–37 348, 2018.
+         Impact of height and speed on beam prediction accu-                                                                                    [7] M. Saquib Khan, Q. Sultan, and Y. Soo Cho, “Position and machine
+                                                                                                                                                    learning-aided beam prediction and selection technique in millimeter-
+      racy: As observed previously, the beam prediction accuracy                                                                                    wave cellular system,” in ICTC, 2020, pp. 603–605.
+      improved significantly from the position-only solution with                                                                               [8] M. Alrabeiah, A. Hredzak, and A. Alkhateeb, “Millimeter wave base
+      additional sensing data such as the height and the distance of                                                                                stations with cameras: Vision-aided beam and blockage prediction,” in
+                                                                                                                                                    2020 IEEE 91st Vehicular Technology Conference (VTC2020-Spring),
+      the drone. Here, we consider two important data modalities,                                                                                   2020, pp. 1–5.
+      i.e., (i) height and (ii) speed, of the drone and study the impact                                                                        [9] Y. Wang, M. Narasimha, and R. W. Heath, “Mmwave beam prediction
+      of these data modalities on beam prediction accuracy. For both                                                                                with situational awareness: A machine learning approach,” in 2018 IEEE
+                                                                                                                                                    19th International Workshop on Signal Processing Advances in Wireless
+      the data modalities, we first divide the test dataset into three                                                                              Communications (SPAWC), 2018, pp. 1–5.
+      sub-groups. For example, for the accuracy analysis based on                                                                              [10] S. Rezaie, C. N. Manchón, and E. de Carvalho, “Location- and
+      speed, we divide the dataset into three groups: slow, medium,                                                                                 orientation-aided millimeter wave beam selection using deep learning,”
+                                                                                                                                                    in IEEE International Conference on Communications (ICC), 2020, pp.
+      and fast. Next, we calculate the beam prediction accuracy for                                                                                 1–6.
+      each of the sub-groups. In Fig. 5(a) and Fig. 5(b), we present                                                                           [11] G. Charan, T. Osman, A. Hredzak, N. Thawdar, and A. Alkhateeb,
+      the beam prediction accuracy versus the height and speed of                                                                                   “Vision-position multi-modal beam prediction using real millimeter
+                                                                                                                                                    wave datasets,” in 2022 IEEE Wireless Communications and Networking
+      the drone, respectively. Fig. 5(a) highlights an interesting fact                                                                             Conference (WCNC), 2022, pp. 2727–2731.
+      that all the four ML-based solution makes the most mistakes in                                                                           [12] G. Charan, M. Alrabeiah, and A. Alkhateeb, “Vision-aided 6G wireless
+      prediction when the drone is flying low, i.e., the height is less                                                                             communications: Blockage prediction and proactive handoff,” IEEE
+                                                                                                                                                    Transactions on Vehicular Technology, vol. 70, no. 10, pp. 10 193–
+      than 40 meters. For the speed-based analysis, we observe that                                                                                 10 208, 2021.
+      the beam prediction performance starts degrading for higher                                                                              [13] A. Alkhateeb, G. Charan, T. Osman, A. Hredzak, and N. Srinivas,
+      traveling speeds of the drone.                                                                                                                “DeepSense 6G: Large-scale real-world multi-modal sensing and
+                                                                                                                                                    communication datasets,” to be available on arXiv, 2022. [Online].
+                                                           VI. C ONCLUSION                                                                          Available: https://www.DeepSense6G.net
+                                                                                                                                               [14] K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for image
+        This paper develops a novel approach that leverages sensory                                                                                 recognition,” in The IEEE Conference on Computer Vision and Pattern
+      data, such as visual and position data, for fast and accu-                                                                                    Recognition (CVPR), June 2016.
+
+
+
+
+                                                                                                                                             2956
+Authorized licensed use limited to: Aviation and Aerospace University Bangladesh (AAUB). Downloaded on March 04,2026 at 04:55:34 UTC from IEEE Xplore. Restrictions apply.
+

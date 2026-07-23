@@ -1,0 +1,194 @@
+        Vision-assisted Beam Prediction for UAV-enabled
+             Millimeter-Wave Communications using
+                          SE-ResNet50
+                     Zahra Zarei                        Fitsum Debebe Tilahun                          Chung G. Kang
+           School of Electrical Engineering         School of Electrical Engineering          School of Electrical Engineering
+                   Korea University                          Korea University                         Korea University
+              Seoul, Republic of Korea                  Seoul, Republic of Korea                 Seoul, Republic of Korea
+                 zahraz@korea.ac.kr                    fitsum debebe@korea.ac.kr                   ccgkang@korea.ac.kr
+
+
+
+
+       Abstract—The high overhead associated with the beam training     for beam prediction utilizing sensory data from a large-scale
+    process poses a significant challenge for highly mobile appli-      real-world dataset, known as DeepSense 6G. In [5], deep
+    cations such as UAV communication. To mitigate this issue,          learning models were introduced for beam prediction, using
+    this study proposes Squeeze-and-Excitation (SE) network that
+    leverage visual information for accurate beam prediction in         sensory data from a real-world dataset called DeepSense 6G
+    mmWave UAV communication. The SE network can selectively            [6]. In particular, the vision-assisted beam prediction task used
+    emphasize informative features through channel-wise feature         the ResNet50 model. Inspired by this work, we propose a
+    recalibration, which enables the network to adapt to changing       Squeeze-and-Excitation (SE) network to improve the accuracy
+    conditions, and optimize its predictions for different scenarios.   of ResNet50 in beam prediction for vision-assisted tasks. The
+       Index Terms—UAV, mmWave, vision-assisted beam prediction,        accuracy of the algorithm is evaluated based on the number
+    ResNet50, SE-ResNet50.
+                                                                        of times the best beam pair is among the top-k predicted
+                                                                        candidates, with k significantly smaller than the total number
+                          I. I NTRODUCTION                              of beam pairs. To assess the performance of the proposed
+       Unmanned aerial vehicles (UAVs), are widely recognized           method, simulation data is generated using DeepSense 6G
+    as a key enabler for the development of next-generation             dataset [5].
+    aerial networks and are expected to play a critical role in            This paper is organized as follows. Section II describes the
+    realizing advanced applications. To meet the demanding data         system model. In Section III, we introduce the dataset, and the
+    rate requirements of these applications, equipping UAVs with        vision assisted beam prediction approaches. Simulation results
+    mmWave transceivers and deploying large antenna arrays is           and conclusion are presented in Section IV and V.
+    indispensable. However, adjusting the narrow beams of these
+    arrays, which is vital for ensuring a satisfactory signal-to-           II. S YSTEM M ODEL AND P ROBLEM F ORMULATION
+    noise ratio, involves a significant training overhead that scales      We consider a communication system in which a flying
+    with the number of antennas. Moreover, the frequent updates         UAV with a single-antenna transmitter is served by a base
+    required to maintain the optimal beam index due to the highly       station equipped with an M -element uniform linear array
+    mobile nature of UAVs and their three-dimensional motion            (ULA) and an RGB camera, Fig. 1. The communication
+    further exacerbate the beam training overhead. Therefore, it        system utilizes OFDM transmission with K subcarriers and
+    is imperative to explore novel approaches that can overcome         a cyclic prefix of length D. To accommodate the mobile
+    these challenges and enable highly mobile mmWave UAV                user, the base station is assumed to utilize a predefined
+    communication.                                                                                         Q
+                                                                        beamforming codebook, F = {fq }q=1 , fq ∈ CM ×1 , where Q
+       Various solutions have been proposed to address the optimal      represents the total number of beamforming vectors. Denoting
+    beam selection issue, focusing on beam training, channel            the channel between the base station and the UAV at the k-th
+    estimation, and tracking. Recently, machine learning (ML) has       subcarrier at time t as hk [t] ∈ CM ×1 , the received signal at
+    gained attention for leveraging additional wireless environment     the UAV can be represented as
+    information. For example, positional information is used to
+    predict the optimal beam indices at the base station in [1], and                       yk = hTk [t]fq [t]x + vk [t]              (1)
+    [2], while visual data captured by cameras for beam prediction
+    is employed in [3] and [4]. However, these solutions are based      where vk [t] is an additive Gaussian noise with mean of zero
+    on a synthetic data and are geared towards scenarios where the      and variance of σ 2 [6]. The transmitted complex symbol x
+    users typically move in easy-to-predict mobility patterns in        must comply with the constraint of E[|x2 |] = P , where P
+    two dimensions. Recently, [5] proposed deep learning models         denotes the average symbol power. The beamforming vector
+
+
+
+979-8-3503-1327-7/23/$31.00 ©2023 IEEE                              1659                                                           ICTC 2023
+                                                                                Fig. 2. Residual block with skip connection
+
+
+
+
+                      Fig. 1. System Model
+
+
+
+f ∗ [t] ∈ F at each time step t is chosen in a way to optimize
+the average received signal-to-noise ratio, SN R = P/σ 2 , and
+can be expressed as
+                                K
+                             1
+           f ∗ [t] = arg max    SN R|hTk [t]fq [t]|2         (2)                 Fig. 3. Squeeze-and-excitation (SE) block
+                       fq ∈F K
+                                k=1
+
+  Let X [t] ∈ RW ×H×C denote the RGB image captured by a
+                                                                    UAV’s flight is conducted at various heights, distances, and
+camera installed in the base station at time step t, where W , H
+                                                                    speeds relative to the basestation [5].
+and C are the width, height, and the number of color channels
+of the image. Then, we intend to design a mapping function          B. Baseline Approach
+fθ : X[t] → f̂ [t] which utilizes and predict the optimal beam
+index . Our objective is to design an optimal mapping which            The baseline model, [6], adopts the vision-assisted beam
+maximizes the accuracy of predictions for all U samples within      prediction model presented in [5], which employs ResNet50,
+the data set D can mathematically be stated as                      a popular convolutional neural network (CNN) architecture
+                                                                    widely used for various computer vision tasks. It consists
+                               U
+                                                                   of 50 convolutional layers, including several residual blocks
+              fθ∗∗ = arg max         P (f̂u = fu∗ |Xu ))     (3)    of different sizes. The residual blocks allow information to
+                          fθ
+                               u=1                                  be directly passed from one layer to another without being
+where fu∗ is the optimal beam index given the RGB image of          transformed through the use of skip connections, as shown
+the u-th sample, Xu , from the data set [6].                        in Fig. 2. The use of these blocks has proven to be effective
+                                                                    in mitigating the issue of vanishing gradients in very deep
+  III. V ISION -A SSISTED B EAM P REDICTION : S OLUTION             networks. The vision-assisted beam prediction model is trained
+                       A PPROACHES                                  and validated on the dataset. Moreover, the top-k accuracy is
+   In this work, we utilize the publicly available scenario 23 of   used as the metric to evaluate the proposed solution, which is
+the DeepSense 6G dataset. Next, we present a brief description      defined as the percentage of test samples where the optimal
+of the data set, and proceed to discuss solution approaches of      ground-truth beam is included in the top-k predicted beams
+the problem in (3).                                                 [6].
+
+A. Dataset: DeepSense6G                                             C. Proposed Solution Approach
+   DeepSense 6G is a multi-modal dataset, which includes               The proposed vision-assisted beam prediction model inte-
+vision, Radar, LiDAR, and GPS data, collected from real-            grates a Squeeze-and-Excitation (SE) network into ResNet50,
+world scenarios for sensing-assisted wireless communication         to perform the classification task of mapping an image to a
+applications. Specifically, Scenario 23 of the dataset is in-       beam index. The Squeeze-and-Excitation (SE) network [7] is
+tended for investigating high-frequency wireless communica-         a novel deep learning architecture that seeks to enhance the
+tion applications with UAVs. The testbed employs a standard-        efficacy of conventional CNNs models, such as ResNet50, by
+resolution RGB camera and an mmWave phased array with               selectively highlighting informative features and attenuating
+16 elements operating at the 60GHz-band, while a codebook           less useful ones. The SE network achieves this goal by intro-
+of 64 pre-defined beams are defined. Moreover, the mmWave           ducing a new module, commonly referred to as the SE block,
+phased array and RGB camera are positioned at a height              into the traditional CNN architecture, as shown in Fig. 3. The
+of approximately 1.5 meters from the ground level, facing           SE block comprises two critical operations, namely, squeezing
+towards the sky to increase the basestation’s field-of-view         and exciting. During the squeezing operation, the SE block
+(FoV). Furthermore, to increase the dataset’s diversity, the        compresses the feature maps generated by the convolutional
+
+
+
+                                                                1660
+layers and Global Average Pooling (GAP) into a lower dimen-                                       TABLE I
+sional space that leads to generating channel wise statistics.                 B EAM PREDICTION RESULTS IN TERMS OF ACCURACY
+Subsequently, during the exciting operation, the SE block                                  Scenarios      Baseline Model     Proposed Model
+applies a set of learned weights to the compressed feature            Top-k Accuracy         Top-1            86.32              90.831
+maps, thereby enabling the network to accentuate or subdue                                   Top-2            97.12              98.912
+                                                                                             Top-3            99.41              99.699
+significant features in a selective manner. To do so, the first                              Top-5            99.69              99.935
+FC layer with ReLU activation function reduces the number                Speed (S)          S ≤ 10             86.2              90.800
+of channel, while the second FC layer expands the number                                  10 <S< 20            78.8              84.501
+                                                                                            S ≥ 20             78.8              84.501
+of channels back to the original size of the input tensor. These         Height (H)         H ≤ 40             78.1              82.105
+FC layers serve as an attention mechanism that amplifies the                              40 <H< 80           83.00              89.001
+important channels. Then, the Scale layer refers to a learnable                             H ≥ 80             86.7              90.879
+parameter that scales the input features by passing the output
+of excitation network through a sigmoid activation function
+to obtain a scalar weight for each channel. These weights are      communication systems (UAV) networks. We explored the
+multiplied with original input tensor to produce the output of     utilization of image data captured by UAV-mounted cameras
+SE block. This results in a refined set of feature maps that are   to overcome the challenges introduced by rapid channel vari-
+more discriminative for the task [7].                              ations due to UAV mobility.
+   The proposed squeeze-and-excitation ResNet50 (SE-                  This work proposed SE-ResNet50 for vision-assisted beam
+ResNet50) capitalizes on the advantages of high and low-level      prediction for mmWave UAV communication. Simulation re-
+features in the context of UAV movement, which requires both       sults demonstrate beam predication with SE-ResNet50 yields
+types of features due to its dynamic nature. In other words,       better accuracy for Top-1 beam selection in different scenarios
+the model can extract and integrate features at various levels     as compared to the baseline ResNet50 approach. By adaptively
+of abstraction, thereby improving the accuracy and robustness      adjusting the channel-wise contributions, excitation operation
+of the model.                                                      in the SENet effectively extracts features at different levels of
+                  IV. S IMULATION R ESULTS                         abstraction. This fact enhances the network’s ability to capture
+                                                                   fine-grained details as well as high-level information, resulting
+   In this work, we utilize the publicly available scenario 23
+                                                                   in improved performance. In the future, it would be interesting
+of the DeepSense 6G dataset. The adopted testbed comprises
+                                                                   to extend the current frameworks to make use of the remaining
+of two units. Unit 1 primarily consists of a stationary base
+                                                                   available sensory data in the data set.
+station equipped with an RGB camera and a mmWave phased
+array. The stationary unit adopts a 16-element 60GHz-band                             ACKNOWLEDGMENT
+phased array and it receives the transmitted signal using an          This work was supported by the National Research Founda-
+over-sampled codebook of 64 pre-defined beams. The camera          tion of Korea (NRF) grant funded by the Korean government
+is used to capture RGB images of 960 × 540 resolution at           (MSIT) under Grant 2020R1A2C100998413.
+a base frame rate of 30 frames per second (fps). The RGB
+images are fed to the SE-Net consisting ResNet50 and fully                                        R EFERENCES
+connected (FC) layers.                                                [1] Y. Wang, M. Narasimha, and R. W. Heath, ”Mmwave beam prediction
+   As reported in Table I, in all scenarios the proposed network          with situational awareness: A machine learning approach,” in 2018 IEEE
+                                                                          19th International Workshop on Signal Processing Advances in Wireless
+has outperformed the baseline approach in terms of top-k                  Communications (SPAWC), 2018, pp. 1–5.
+accuracy, achieving over 90% and near 100% accuracy for top-          [2] S. Rezaie, C. N. Manchon, and E. de Carvalho, ”Location- and
+1, and top-5 beam selection, respectively. Moreover, since the            orientation-aided millimeter wave beam selection using deep learning,”
+                                                                          in IEEE International Conference on Communications (ICC), 2020, pp.
+speed of UAV and the height are two important factors in UAV              1–6.
+communications, we simulated the results by grouping the              [3] G. Charan, T. Osman, A. Hredzak, N. Thawdar, and A. Alkhateeb,
+speed and height into three different categories. In comparison           ”Vision-position multi-modal beam prediction using real millimeter
+                                                                          wave datasets,” in 2022 IEEE Wireless Communications and Networking
+with the baseline, the results show a noticeable improvement              Conference (WCNC), 2022, pp. 2727–2731.
+in terms of accuracy, over 81% and 82% accuracies in high-            [4] G. Charan, M. Alrabeiah, and A. Alkhateeb, ”Vision-aided 6G wireless
+speed and low height flying UAV, respectively, which is a                 communications: Blockage prediction and proactive handoff,” IEEE
+                                                                          Transactions on Vehicular Technology, vol. 70, no. 10, pp. 10193–10208,
+crucial in many problems. The reason for such improvement                 2021.
+is that compared to ResNet50, SE blocks in SE-ResNet50                [5] G. Charan, M. Alrabeiah, and A. Alkhateeb, ”Vision-aided 6G wireless
+provide an additional layer of adaptivity that recalibrates               communications: Blockage prediction and proactive handoff,” IEEE
+                                                                          Transactions on Vehicular Technology, vol. 70, no. 10, pp. 10193–10208,
+feature responses dynamically based on the input, leading to              2021.
+selective amplification or suppression of specific features in a      [6] G. Charan et al., ”Towards Real-World 6G UAV Communication:
+channel-wise manner.                                                      Position and Camera Aided Beam Prediction,” in GLOBECOM 2022 -
+                                                                          2022 IEEE Global Communications Conference, Rio de Janeiro, Brazil,
+                      V. C ONCLUSION                                      2022, pp. 2951–2956.
+                                                                      [7] J. Hu, L. Shen, and G. Sun, ”Squeeze-and-Excitation Networks,” in 2018
+   In conclusion, this paper presents a promising approach                IEEE/CVF Conference on Computer Vision and Pattern Recognition
+for accurate beam prediction in millimeter-wave (mm-Wave)                 (CVPR), Salt Lake City, UT, USA, 2018, pp. 7132–7141.
+
+
+
+
+                                                               1661
+

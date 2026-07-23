@@ -1,0 +1,225 @@
+from pathlib import Path
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+OUT = Path(__file__).resolve().parents[1]
+
+mpl.rcParams.update(
+    {
+        "font.family": "serif",
+        "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
+        "font.size": 8.0,
+        "axes.titlesize": 8.5,
+        "axes.labelsize": 8.0,
+        "xtick.labelsize": 7.2,
+        "ytick.labelsize": 7.2,
+        "legend.fontsize": 7.0,
+        "axes.linewidth": 0.7,
+        "savefig.dpi": 450,
+        "savefig.bbox": "tight",
+        "savefig.pad_inches": 0.03,
+    }
+)
+
+BLUE = "#1764AA"
+ORANGE = "#F28E2B"
+GREEN = "#2A9D6F"
+PURPLE = "#7654A6"
+RED = "#C84C4C"
+GREY = "#6B7280"
+LIGHT_GREY = "#E5E7EB"
+
+models = ["Proxy", "Image", "Image+proxy", "Full fusion"]
+topk = np.array(
+    [
+        [60.32, 91.04, 97.72],
+        [85.43, 99.56, 99.82],
+        [86.57, 99.65, 99.91],
+        [86.39, 99.30, 99.82],
+    ]
+)
+ks = np.array([1, 3, 5])
+
+conditions = ["Clean", "Black\nimage", "25%\nbrightness", "Zeroed\nproxy", "NLOS-like", "Proxy\nnoise"]
+stress_models = ["Proxy", "Image", "Image+proxy"]
+stress = np.array(
+    [
+        [60.32, 85.43, 86.57],
+        [60.32, 23.18, 44.60],
+        [60.32, 25.37, 54.08],
+        [4.83, 85.43, 8.52],
+        [31.43, 85.43, 84.11],
+        [17.56, 85.43, 64.53],
+    ]
+)
+
+
+def clean_axis(ax):
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(axis="y", color="#D1D5DB", linewidth=0.55, alpha=0.75)
+    ax.set_axisbelow(True)
+
+
+def save(fig, name):
+    fig.savefig(OUT / name, facecolor="white")
+    plt.close(fig)
+
+
+# 1) Controlled ablation across Top-k metrics.
+fig, ax = plt.subplots(figsize=(3.50, 2.48))
+x = np.arange(len(models))
+width = 0.23
+for j, (label, color) in enumerate(zip(["Top-1", "Top-3", "Top-5"], [BLUE, ORANGE, GREEN])):
+    bars = ax.bar(x + (j - 1) * width, topk[:, j], width, label=label, color=color, edgecolor="white", linewidth=0.45)
+    for bar, value in zip(bars, topk[:, j]):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            value - 1.0,
+            f"{value:.1f}",
+            ha="center",
+            va="top",
+            fontsize=5.8,
+            rotation=90,
+            color="white" if value > 72 else "black",
+            fontweight="bold",
+        )
+ax.set_ylabel("Accuracy (%)")
+ax.set_ylim(55, 103.5)
+ax.set_xticks(x)
+ax.set_xticklabels(models, rotation=15, ha="right")
+ax.legend(ncol=3, frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.01))
+clean_axis(ax)
+save(fig, "results_ablation_topk.png")
+
+
+# 2) Raw robustness accuracy heatmap.
+fig, ax = plt.subplots(figsize=(3.50, 2.62))
+im = ax.imshow(stress, cmap="YlGnBu", vmin=0, vmax=100, aspect="auto")
+ax.set_xticks(np.arange(len(stress_models)), labels=stress_models)
+ax.set_yticks(np.arange(len(conditions)), labels=conditions)
+for i in range(stress.shape[0]):
+    for j in range(stress.shape[1]):
+        value = stress[i, j]
+        color = "white" if value > 66 else "black"
+        ax.text(j, i, f"{value:.1f}", ha="center", va="center", color=color, fontsize=7.0, fontweight="bold" if value == stress[i].max() else "normal")
+cbar = fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03)
+cbar.set_label("Top-1 accuracy (%)")
+for spine in ax.spines.values():
+    spine.set_linewidth(0.7)
+save(fig, "results_robustness_heatmap.png")
+
+
+# 3) Accuracy retained relative to the clean operating point.
+retention = 100.0 * stress / stress[0:1, :]
+fig, ax = plt.subplots(figsize=(3.50, 2.55))
+xx = np.arange(len(conditions))
+for j, (label, color, marker) in enumerate(zip(stress_models, [ORANGE, BLUE, GREEN], ["s", "o", "^"])):
+    ax.plot(xx, retention[:, j], marker=marker, markersize=4.2, linewidth=1.5, color=color, label=label)
+ax.axhline(100, color=GREY, linestyle="--", linewidth=0.8)
+ax.set_ylabel("Clean accuracy retained (%)")
+ax.set_ylim(0, 108)
+ax.set_xticks(xx)
+ax.set_xticklabels(conditions, rotation=24, ha="right")
+ax.legend(frameon=False, ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.01))
+clean_axis(ax)
+save(fig, "results_accuracy_retention.png")
+
+
+# 4) Candidate-list reliability and residual miss probability.
+fig, axes = plt.subplots(1, 2, figsize=(7.12, 2.55), gridspec_kw={"wspace": 0.30})
+colors = [ORANGE, BLUE, GREEN, PURPLE]
+markers = ["s", "o", "^", "D"]
+for i, (label, color, marker) in enumerate(zip(models, colors, markers)):
+    axes[0].plot(ks, topk[i], marker=marker, markersize=4.5, linewidth=1.5, color=color, label=label)
+    axes[1].semilogy(ks, 100.0 - topk[i], marker=marker, markersize=4.5, linewidth=1.5, color=color, label=label)
+axes[0].set_xlabel("Number of retained beam candidates, $k$")
+axes[0].set_ylabel("Candidate-set success (%)")
+axes[0].set_xticks(ks)
+axes[0].set_ylim(55, 101.5)
+axes[0].set_title("(a) Correct-beam coverage")
+axes[1].set_xlabel("Number of retained beam candidates, $k$")
+axes[1].set_ylabel("Residual miss probability (%)")
+axes[1].set_xticks(ks)
+axes[1].set_ylim(0.05, 55)
+axes[1].set_title("(b) Failure probability (log scale)")
+for ax in axes:
+    clean_axis(ax)
+axes[0].legend(frameon=False, ncol=2, loc="lower right")
+save(fig, "results_candidate_reliability.png")
+
+
+def two_group_shapley(image_only, proxy_only, joint, baseline=100.0 / 32.0):
+    image_phi = 0.5 * ((image_only - baseline) + (joint - proxy_only))
+    proxy_phi = 0.5 * ((proxy_only - baseline) + (joint - image_only))
+    return image_phi, proxy_phi
+
+
+# 5) XAI-I: clean-input global group-Shapley waterfall.
+chance = 100.0 / 32.0
+image_phi, proxy_phi = two_group_shapley(85.43, 60.32, 86.57, chance)
+fig, ax = plt.subplots(figsize=(3.50, 2.52))
+steps = ["Chance\nbaseline", "Image\nattribution", "Proxy\nattribution", "Joint\nprediction"]
+bottoms = [0.0, chance, chance + image_phi, 0.0]
+heights = [chance, image_phi, proxy_phi, 86.57]
+bar_colors = [LIGHT_GREY, BLUE, ORANGE, GREEN]
+bars = ax.bar(np.arange(4), heights, bottom=bottoms, color=bar_colors, width=0.64, edgecolor="white", linewidth=0.6)
+levels = [chance, chance + image_phi, 86.57]
+for i in range(2):
+    ax.plot([i + 0.32, i + 1 - 0.32], [levels[i], levels[i]], color=GREY, linewidth=0.8, linestyle=":")
+for i, (bar, height, bottom) in enumerate(zip(bars, heights, bottoms)):
+    label = f"{height:+.2f}" if i in (1, 2) else f"{height:.2f}"
+    if i in (1, 2):
+        ax.text(bar.get_x() + bar.get_width() / 2, bottom + height / 2, label, ha="center", va="center", fontsize=7.2, fontweight="bold", color="white")
+    else:
+        ax.text(bar.get_x() + bar.get_width() / 2, bottom + height + 1.2, label, ha="center", va="bottom", fontsize=7.2, fontweight="bold")
+ax.set_ylabel("Top-1 accuracy / contribution (pp)")
+ax.set_ylim(0, 94)
+ax.set_xticks(np.arange(4), labels=steps)
+clean_axis(ax)
+save(fig, "xai_global_group_shapley.png")
+
+
+# 6) XAI-II: corruption-conditioned group-Shapley attribution shift.
+phi = np.zeros((len(conditions), 2), dtype=float)
+for i in range(len(conditions)):
+    phi[i] = two_group_shapley(stress[i, 1], stress[i, 0], stress[i, 2], chance)
+fig, axes = plt.subplots(1, 2, figsize=(7.12, 2.65), gridspec_kw={"width_ratios": [1.32, 1.0], "wspace": 0.46})
+limit = float(np.ceil(np.abs(phi).max() / 10.0) * 10.0)
+im = axes[0].imshow(phi, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
+axes[0].set_xticks([0, 1], labels=[r"Image $\phi$", r"Proxy $\phi$"])
+axes[0].set_yticks(np.arange(len(conditions)), labels=conditions)
+for i in range(phi.shape[0]):
+    for j in range(phi.shape[1]):
+        axes[0].text(j, i, f"{phi[i, j]:+.1f}", ha="center", va="center", fontsize=7.1, color="white" if abs(phi[i, j]) > 0.62 * limit else "black")
+cbar = fig.colorbar(im, ax=axes[0], fraction=0.047, pad=0.03)
+cbar.set_label("Contribution (pp)", labelpad=3)
+axes[0].set_title("(a) Conditioned modality attributions")
+dominance = phi[:, 0] - phi[:, 1]
+bar_colors = [BLUE if value >= 0 else ORANGE for value in dominance]
+axes[1].barh(np.arange(len(conditions)), dominance, color=bar_colors)
+axes[1].axvline(0, color="#111827", linewidth=0.8)
+axes[1].set_yticks(np.arange(len(conditions)), labels=[])
+axes[1].invert_yaxis()
+axes[1].set_xlabel(r"Image dominance, $\phi_I-\phi_P$ (pp)")
+axes[1].set_title("(b) Attribution dominance")
+axes[1].grid(axis="x", color="#D1D5DB", linewidth=0.55, alpha=0.75)
+axes[1].spines["top"].set_visible(False)
+axes[1].spines["right"].set_visible(False)
+save(fig, "xai_conditioned_attribution_shift.png")
+
+
+print("Generated:")
+for name in [
+    "results_ablation_topk.png",
+    "results_robustness_heatmap.png",
+    "results_accuracy_retention.png",
+    "results_candidate_reliability.png",
+    "xai_global_group_shapley.png",
+    "xai_conditioned_attribution_shift.png",
+]:
+    path = OUT / name
+    print(f"  {path.name}: {path.stat().st_size:,} bytes")
