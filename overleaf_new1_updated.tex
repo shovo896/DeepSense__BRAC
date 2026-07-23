@@ -401,7 +401,7 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
     \label{fig:accuracy_retention}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[t]
     \centering
     \includegraphics[width=\columnwidth]{results_fusion_fallback_gap.png}
     \caption{Fusion margin relative to the stronger independently trained unimodal fallback for each input condition. Positive values favor fusion; negative values quantify the penalty of static fusion.}
@@ -426,7 +426,7 @@ To explain the global contribution of each input group over the complete evaluat
 \end{equation}
 Unlike pixel-level saliency, this diagnostic explains the measured value of a complete sensing branch and allocates the image--proxy interaction equally under the Shapley axioms. It is consequently reproducible from the full-partition ablation scores and does not depend on a selectively chosen visualization sample.
 
-\begin{figure}[H]
+\begin{figure}[t]
     \centering
     \includegraphics[width=\columnwidth]{xai_global_group_shapley.png}
     \caption{Clean-input group-Shapley decomposition of Top-1 accuracy. Image and proxy contribute 54.28 and 29.17 percentage points beyond the 3.125\% chance baseline, respectively, and recover the 86.57\% joint result.}
