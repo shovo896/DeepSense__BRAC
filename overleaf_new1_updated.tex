@@ -8,6 +8,7 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{tabularx}
+\usepackage{balance}
 \newcounter{stagedalgorithm}
 \def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
@@ -172,6 +173,14 @@ Fig.~\ref{fig:architecture} summarizes the proposed network. The image branch us
 The proxy branch is an MLP with two 256-unit hidden layers, batch normalization, GELU activations, and dropout. After proxy-only training, its final classification layer is removed and the resulting 256-dimensional hidden representation is retained. The first fusion stage concatenates the 1,536-dimensional image feature and the 256-dimensional proxy feature. A LayerNorm--MLP head maps the 1,792-dimensional vector through 512 units to a refined 256-dimensional image--proxy representation.
 
 The geometry branch applies LayerNorm and maps the 15 inputs through 128 units to a 96-dimensional embedding. This embedding is concatenated with the refined 256-dimensional image--proxy feature, producing a 352-dimensional late-fusion vector. The final classifier uses LayerNorm, dropout, and fully connected layers of widths 768 and 384 before the 32-logit output. During this final stage, the previously learned image--proxy network is frozen and only the geometry encoder and final classifier are optimized. This staged strategy prevents the relatively small geometry branch from destabilizing the already learned visual representation.
+
+More formally, let $E_{I}$, $E_{C}$, and $E_{G}$ denote the image, proxy, and geometry encoders, respectively; let $F_{IP}$ denote the image--proxy refinement head; and let $F_{O}$ be the final classifier. The two fusion operations can be written as
+\begin{equation}
+ \mathbf{h}^{IP}_i=F_{IP}\!\left([E_I(\mathbf{I}_i);E_C(\mathbf{c}_i)]\right),\quad
+ \mathbf{z}_i=F_O\!\left([\mathbf{h}^{IP}_i;E_G(\mathbf{g}_i)]\right),
+ \label{eq:fusion}
+\end{equation}
+where $[\cdot;\cdot]$ denotes concatenation. Encoder freezing turns training into a block-wise optimization schedule: each auxiliary task first supplies a usable modality representation, after which the fusion heads learn cross-modal interactions without rewriting the earlier features. All three encoders are still executed at inference time, whereas the auxiliary classification heads are discarded. This separation also makes the ablation study well defined because the single- and multimodal variants reuse the same learned branches rather than unrelated feature extractors.
 
 \subsection{Staged Training Procedure}
 Algorithm~\ref{alg:staged_training} summarizes the complete fitting and evaluation pipeline. Auxiliary image-only and proxy-only classifiers are used only to initialize their respective encoders; they are removed before multimodal fusion.
@@ -339,6 +348,7 @@ Four limitations bound the present claims. First, all experiments use one fixed 
 
 This study developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with a transparent position-derived proxy-channel representation and, optionally, an explicit geometry branch. The image--proxy model achieved the strongest best-observed result on the fixed Scenario~23 evaluation partition, reaching 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy lifting improved the image-only Top-1 result by 1.14 percentage points, whereas the additional geometry branch did not provide a further gain. Feature-level auditing showed that the principal split shift lies in motion variables rather than the beam-label marginal, and controlled stress tests revealed complementary visual/proxy failure modes together with substantial sensitivity to a missing proxy vector. Future work will therefore prioritize validation-only checkpoint selection, repeated-seed and cross-scenario evaluation, modality-dropout training, uncertainty-aware gating, and edge-device latency and energy measurements. These steps are necessary to convert high fixed-split accuracy into reliable real-time UAV beam management.
 
+\balance
 \input{references}
 
 \end{document}
