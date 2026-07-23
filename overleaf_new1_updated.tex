@@ -123,7 +123,7 @@ The audit identifies two high-drift motion features, speed (PSI $=0.473$, KS $=0
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=\textwidth]{data_drift_top_features.png}
+    \includegraphics[width=\textwidth]{figures/data_drift_top_features.png}
     \caption{Train--test distributions of the six features with the largest PSI values. Speed and $\Delta x$ exhibit high drift, $\Delta y$ is moderate, and the remaining displayed geometry features show low drift.}
     \label{fig:data_drift}
 \end{figure*}
@@ -161,14 +161,14 @@ Fig.~\ref{fig:architecture} summarizes the proposed network. The image branch us
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=\textwidth]{Architec.png}
+    \includegraphics[width=\textwidth]{figures/Architec.png}
     \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
     \label{fig:architecture}
 \end{figure*}
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=0.92\textwidth]{beam_position_map.png}
+    \includegraphics[width=0.92\textwidth]{figures/beam_position_map.png}
     \caption{Spatial beam-label structure in the aligned Scenario~23 data. Each point denotes a normalized drone position, and color denotes the corresponding one-based beam number.}
     \label{fig:beam_position}
 \end{figure*}
@@ -312,7 +312,7 @@ Full fusion & None & 86.39 & 0.18 & 99.30 & 99.82 \\
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{results_ablation_topk.png}
+    \includegraphics[width=\columnwidth]{figures/results_ablation_topk.png}
     \caption{Ablation of the four implemented input configurations. The image--proxy model gives the strongest best-observed result across all three candidate-list sizes.}
     \label{fig:ablation_topk}
 \end{figure}
@@ -346,7 +346,7 @@ Proxy precision (noise, $\sigma=0.1$) & 64.53 & 22.04 & 74.5\% \\
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{results_feature_suppression_drop.png}
+    \includegraphics[width=\columnwidth]{figures/results_feature_suppression_drop.png}
     \caption{Grouped input-intervention sensitivity of the selected image--proxy predictor. Bar length denotes the Top-1 loss relative to the clean 86.57\% result; parenthetical values report the retained fraction of clean accuracy.}
     \label{fig:feature_suppression_drop}
 \end{figure}
@@ -355,7 +355,7 @@ Fig.~\ref{fig:feature_suppression_drop} exposes a strongly asymmetric dependence
 
 \begin{figure*}[t]
     \centering
-    \includegraphics[width=0.94\textwidth]{results_candidate_reliability.png}
+    \includegraphics[width=0.94\textwidth]{figures/results_candidate_reliability.png}
     \caption{Candidate-list reliability. (a) Correct-beam retention and (b) residual miss probability on a logarithmic scale. For image--proxy fusion, the miss probability decreases from 13.43\% at $k=1$ to 0.35\% at $k=3$ and 0.09\% at $k=5$.}
     \label{fig:candidate_reliability}
 \end{figure*}
@@ -389,21 +389,21 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{results_robustness_heatmap.png}
+    \includegraphics[width=\columnwidth]{figures/results_robustness_heatmap.png}
     \caption{Top-1 accuracy under controlled test-time perturbations. Boldface identifies the strongest evaluated input configuration for each condition.}
     \label{fig:robustness_heatmap}
 \end{figure}
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{results_accuracy_retention.png}
+    \includegraphics[width=\columnwidth]{figures/results_accuracy_retention.png}
     \caption{Normalized Top-1 accuracy retained under input stress. Unaffected model--condition pairs remain at 100\% and serve as internal controls.}
     \label{fig:accuracy_retention}
 \end{figure}
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{results_fusion_fallback_gap.png}
+    \includegraphics[width=\columnwidth]{figures/results_fusion_fallback_gap.png}
     \caption{Fusion margin relative to the stronger independently trained unimodal fallback for each input condition. Positive values favor fusion; negative values quantify the penalty of static fusion.}
     \label{fig:fusion_fallback_gap}
 \end{figure}
@@ -428,7 +428,7 @@ Unlike pixel-level saliency, this diagnostic explains the measured value of a co
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=\columnwidth]{xai_global_group_shapley.png}
+    \includegraphics[width=\columnwidth]{figures/xai_global_group_shapley.png}
     \caption{Clean-input group-Shapley decomposition of Top-1 accuracy. Image and proxy contribute 54.28 and 29.17 percentage points beyond the 3.125\% chance baseline, respectively, and recover the 86.57\% joint result.}
     \label{fig:xai_global_shapley}
 \end{figure}
@@ -437,7 +437,7 @@ Fig.~\ref{fig:xai_global_shapley} assigns 54.28 percentage points to the image b
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=\columnwidth]{xai_conditioned_attribution_shift.png}
+    \includegraphics[width=\columnwidth]{figures/xai_conditioned_attribution_shift.png}
     \caption{Corruption-conditioned group-Shapley diagnostics. (a) Signed modality contributions, where a negative value indicates that the corrupted branch reduces coalition accuracy. (b) Image-minus-proxy attribution dominance for the corresponding conditions.}
     \label{fig:xai_conditioned_shapley}
 \end{figure}
