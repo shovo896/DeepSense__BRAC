@@ -255,6 +255,43 @@ Algorithm~\ref{alg:staged_training} summarizes the complete fitting and evaluati
 \end{minipage}
 \end{figure}
 
+\subsection{Inference-Time Beam Recommendation}
+After training, the network is used as a beam-ranking module rather than only as a hard classifier. The same fitting-set normalization parameters are reused at inference time, and the model returns an ordered Top-$k$ candidate list that can be followed by a short radio refinement sweep. Algorithm~\ref{alg:beam_recommendation} makes this deployment interface explicit for the image--proxy and full-fusion variants.
+
+\begin{figure}[!t]
+\centering
+\begin{minipage}{\columnwidth}
+\footnotesize
+\refstepcounter{stagedalgorithm}
+\label{alg:beam_recommendation}
+\hrule
+\vspace{2pt}
+\noindent\textbf{Algorithm \thestagedalgorithm}\quad Inference-Time Top-$k$ Beam Recommendation
+\vspace{2pt}
+\hrule
+\vspace{2pt}
+\begin{algorithmic}
+\REQUIRE RGB frame $\mathbf{I}_i$, position record $(x_i,y_i^{\mathrm{pos}})$, trained encoders, fitting-set normalizers, and shortlist size $k$
+\ENSURE Ordered beam shortlist $\mathcal{B}^{(k)}_i$ and confidence scores
+\STATE Resize, center-crop, and normalize $\mathbf{I}_i$
+\STATE Construct $\mathbf{g}_i$ and $\mathbf{c}_i$ using \eqref{eq:geometry}--\eqref{eq:proxy}
+\STATE Apply fitting-set standardization to $\mathbf{g}_i$ and min--max scaling to $\mathbf{c}_i$
+\STATE Compute $\mathbf{h}_{I}=E_I(\mathbf{I}_i)$ and $\mathbf{h}_{C}=E_C(\mathbf{c}_i)$
+\STATE Form $\mathbf{h}^{IP}=F_{IP}([\mathbf{h}_{I};\mathbf{h}_{C}])$
+\IF{the deployed checkpoint uses the full-fusion head}
+    \STATE Compute $\mathbf{h}_{G}=E_G(\mathbf{g}_i)$ and $\mathbf{z}_i=F_O([\mathbf{h}^{IP};\mathbf{h}_{G}])$
+\ELSE
+    \STATE Compute $\mathbf{z}_i$ using the image--proxy classification head
+\ENDIF
+\STATE Convert logits to scores $\mathbf{p}_i=\operatorname{softmax}(\mathbf{z}_i)$
+\STATE Sort candidate beams by descending $p_{i,q}$
+\RETURN the first $k$ beams as $\mathcal{B}^{(k)}_i$ with their scores
+\end{algorithmic}
+\vspace{2pt}
+\hrule
+\end{minipage}
+\end{figure}
+
 \section{Experimental Setup}
 \label{sec:experimental_setup}
 
