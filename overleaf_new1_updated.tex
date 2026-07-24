@@ -51,6 +51,15 @@ Camera sensing supplies richer environmental context without requiring active ra
 
 Other sensing modalities offer complementary tradeoffs. LiDAR-aided prediction captures explicit three-dimensional structure and has supported current and future beam prediction in real vehicle-to-infrastructure links \cite{jiang2023lidar}. Radar-aided tracking provides range, angle, and Doppler cues and has been demonstrated in real vehicle-to-vehicle mmWave experiments \cite{luo2023radar}. These sensors can be highly informative, yet they introduce hardware, calibration, processing, and power costs that may be undesirable for a lightweight deployment. The recent extended study of sensing-aided drone communication further confirms the value of camera and GPS observations for both current and future beam alignment in real UAV links \cite{charan2025sensing}.
 
+Fig.~\ref{fig:uav_mmwave_scenario} illustrates the sensing tradeoff that motivates this work. In a dynamic urban UAV mmWave link, mobility-induced misalignment, building blockage, and multipath reflections make narrow-beam selection difficult. Position-based prediction is lightweight but exposes only geometric coordinates; RGB sensing adds scene context but must learn an indirect mapping from pixels to propagation state; LiDAR and radar provide more direct spatial awareness at the cost of additional payload, calibration, and power. We therefore focus on the camera-and-position setting available in Scenario~23 and augment the position record through deterministic proxy-channel lifting, avoiding measured CSI and extra active sensors at inference time.
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/real_world_uav_mmwave_scenario.png}
+    \caption{Real-world UAV mmWave beam-selection scenario and sensing tradeoffs. The link must maintain narrow-beam alignment under UAV mobility, blockage, and multipath, while position-only, vision-based, and sensor-rich approaches provide different information-cost profiles.}
+    \label{fig:uav_mmwave_scenario}
+\end{figure*}
+
 The preceding literature leaves a useful design space between raw position-only inference and systems that depend on additional active sensors or measured instantaneous CSI. Three questions remain particularly important: whether a deterministic nonlinear lifting of position provides information beyond a strong image encoder, whether explicit motion features remain beneficial after image--proxy fusion, and how the learned predictor behaves when the fixed test trajectory or one of its inputs departs from the fitting distribution. This work addresses these questions by coupling an efficient image backbone with two representations of the same positional observation: a geometry vector that preserves spatial and motion cues, and a compact proxy-channel vector that lifts range and direction into attenuation- and phase-inspired coordinates. The goal is not to reconstruct the physical channel, but to expose structured nonlinear coordinates that can be difficult for a shallow position branch to learn from limited data.
 
 The main contributions are summarized as follows:
@@ -111,7 +120,7 @@ Each learning instance is
 where $\mathbf{I}_i$ is the RGB frame, $\mathbf{g}_i$ is a geometry-and-motion vector, and $\mathbf{c}_i$ is the geometry-derived proxy-channel vector. The classifier $f_{\boldsymbol{\Theta}}$ produces logits $\mathbf{z}_i\in\mathbb{R}^{32}$ and posterior scores $\mathbf{p}_i=\operatorname{softmax}(\mathbf{z}_i)$.
 
 \subsection{Dataset Alignment and Preprocessing}
-Image and position tables are joined through their common sample index, and rows with unresolved images or missing position records are excluded before training. The fixed task partitions contain 6,832 training, 3,416 validation, and 1,139 test examples. After hyperparameter selection, the training and validation portions are combined into 10,248 fitting samples, while the 1,139-example official test partition is retained for evaluation. The output layer contains all 32 codebook candidates; 29 beam classes are observed in the aligned fixed split. Fig.~\ref{fig:beam_position} visualizes the spatial beam-label structure without assuming that position uniquely determines the optimal beam.
+Image and position tables are joined through their common sample index, and rows with unresolved images or missing position records are excluded before training. The fixed task partitions contain 6,832 training, 3,416 validation, and 1,139 test examples. After hyperparameter selection, the training and validation portions are combined into 10,248 fitting samples, while the 1,139-example official test partition is retained for evaluation. The output layer contains all 32 codebook candidates; 29 beam classes are observed in the aligned fixed split.
 
 For training, each image is resized to $256\times256$, randomly cropped to $224\times224$ with scale in $[0.90,1.00]$, perturbed using mild brightness, contrast, saturation, and hue jitter, and randomly rotated within $\pm5^{\circ}$. Random erasing is applied with probability $0.10$. Evaluation uses deterministic resizing followed by a $224\times224$ center crop. RGB values are mapped to $[-1,1]$ using channel-wise mean and standard deviation of $0.5$. Horizontal flipping is omitted because left--right orientation carries beam-direction information.
 
@@ -120,13 +129,6 @@ For training, each image is resized to $256\times256$, randomly cropped to $224\
 The fixed fitting and official test partitions are also compared feature by feature to determine whether the evaluation trajectory follows the same distribution as the fitting data. For each of the 26 shared numerical features, we compute the population stability index (PSI), the two-sample Kolmogorov--Smirnov (KS) statistic, and the standardized mean shift. We use the operational PSI bands $\mathrm{PSI}<0.10$ (low), $0.10\leq\mathrm{PSI}<0.25$ (moderate), and $\mathrm{PSI}\geq0.25$ (high).
 
 The audit identifies two high-drift motion features, speed (PSI $=0.473$, KS $=0.273$) and $\Delta x$ (PSI $=0.308$, KS $=0.128$), while $\Delta y$ is at the moderate/high boundary (PSI $=0.249$, KS $=0.131$). The other 23 features are in the low-drift band; for example, heading, $\sin(\mathrm{heading})$, and $xy$ have PSI values below $0.025$. The beam-label distributions remain similar, with a Jensen--Shannon divergence of $0.0081$. Thus, the detected shift is concentrated in inter-frame motion rather than in the complete geometry/proxy feature space or the label marginal. This distinction is important when interpreting test performance: the fixed split tests robustness to a different motion profile, but it should not be described as evidence of unrestricted cross-scenario generalization. Algorithm~\ref{alg:drift_audit} formalizes the audit implemented in the updated pipeline.
-
-\begin{figure*}[t]
-    \centering
-    \includegraphics[width=\textwidth]{figures/data_drift_top_features.png}
-    \caption{Train--test distributions of the six features with the largest PSI values. Speed and $\Delta x$ exhibit high drift, $\Delta y$ is moderate, and the remaining displayed geometry features show low drift.}
-    \label{fig:data_drift}
-\end{figure*}
 
 \subsection{Geometry and Proxy-Channel Features}
 Let $(x_i,y_i^{\mathrm{pos}})$ denote the two coordinates available for sample $i$. The 15-dimensional geometry vector is
@@ -164,13 +166,6 @@ Fig.~\ref{fig:architecture} summarizes the proposed network. The image branch us
     \includegraphics[width=\textwidth]{figures/Architec.png}
     \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
     \label{fig:architecture}
-\end{figure*}
-
-\begin{figure*}[t]
-    \centering
-    \includegraphics[width=0.92\textwidth]{figures/beam_position_map.png}
-    \caption{Spatial beam-label structure in the aligned Scenario~23 data. Each point denotes a normalized drone position, and color denotes the corresponding one-based beam number.}
-    \label{fig:beam_position}
 \end{figure*}
 
 The proxy branch is an MLP with two 256-unit hidden layers, batch normalization, GELU activations, and dropout. After proxy-only training, its final classification layer is removed and the resulting 256-dimensional hidden representation is retained. The first fusion stage concatenates the 1,536-dimensional image feature and the 256-dimensional proxy feature. A LayerNorm--MLP head maps the 1,792-dimensional vector through 512 units to a refined 256-dimensional image--proxy representation.
