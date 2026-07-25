@@ -11,6 +11,7 @@
 \usepackage{balance}
 \usepackage{float}
 \usepackage{placeins}
+\usepackage{stfloats}
 \usepackage{microtype}
 \setlength{\textfloatsep}{5pt plus 1pt minus 2pt}
 \setlength{\floatsep}{4pt plus 1pt minus 1pt}
@@ -56,7 +57,7 @@ Prior studies show complementary benefits and costs. Position is lightweight and
 
 Fig.~\ref{fig:uav_mmwave_scenario} illustrates the sensing tradeoff that motivates this work. In a dynamic urban UAV mmWave link, mobility-induced misalignment, building blockage, and multipath reflections make narrow-beam selection difficult. Position-based prediction is lightweight but exposes only geometric coordinates; RGB sensing adds scene context but must learn an indirect mapping from pixels to propagation state; LiDAR and radar provide more direct spatial awareness at the cost of additional payload, calibration, and power. We therefore focus on the camera-and-position setting available in Scenario~23 and augment the position record through deterministic proxy-channel lifting, avoiding measured CSI and extra active sensors at inference time.
 
-\begin{figure*}[!t]
+\begin{figure*}[!b]
     \centering
     \includegraphics[width=0.93\textwidth]{figures/real_world_uav_mmwave_scenario.png}
     \caption{Real-world UAV mmWave beam-selection scenario and sensing tradeoffs. The link must maintain narrow-beam alignment under UAV mobility, blockage, and multipath, while position-only, vision-based, and sensor-rich approaches provide different information-cost profiles.}
@@ -378,6 +379,13 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
 
 Fig.~\ref{fig:stress_panel} shows asymmetric failure. Under a black image, fusion retains 44.60\% accuracy versus 23.18\% for image-only, so the proxy supplies useful fallback information. The reverse case is more severe: zeroing the proxy reduces fusion to 8.52\% although the independently trained image model remains at 85.43\%. Gaussian proxy noise lowers fusion to 64.53\%, whereas the NLOS-like shift causes only a 2.46-point loss. Thus, static concatenation does not automatically route decisions toward the healthier modality; modality-presence indicators, reliability-aware gates, and random modality masking are required for deployment.
 
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.92\textwidth]{xai_unified_multimodal_explanation.png}
+    \caption{Explainable multimodal attribution. Image and proxy contribute 54.28 and 29.17 percentage points beyond chance on clean input; under corruption, invalid proxy values can receive negative attribution and drive the fusion head away from image-supported decisions.}
+    \label{fig:xai_panel}
+\end{figure*}
+
 \subsection{Explainable Multimodal Attribution Analysis}
 \label{subsec:xai}
 
@@ -389,13 +397,6 @@ We use performance-based group Shapley values to explain image and proxy contrib
  \label{eq:group_shapley}
 \end{equation}
 Unlike pixel saliency, this diagnostic attributes complete sensing branches and is reproducible from full-partition ablation scores.
-
-\begin{figure*}[!t]
-    \centering
-    \includegraphics[width=0.92\textwidth]{xai_unified_multimodal_explanation.png}
-    \caption{Explainable multimodal attribution. Image and proxy contribute 54.28 and 29.17 percentage points beyond chance on clean input; under corruption, invalid proxy values can receive negative attribution and drive the fusion head away from image-supported decisions.}
-    \label{fig:xai_panel}
-\end{figure*}
 
 Fig.~\ref{fig:xai_panel} assigns about 65.0\% of above-chance clean performance to the image branch and 35.0\% to the proxy branch. Under a black image, image attribution contracts to 2.2 points and proxy attribution rises to 39.3 points; under a zeroed proxy, proxy attribution becomes $-37.6$ points. The negative sign shows that the fusion head can be harmed by an invalid branch rather than merely ignoring it, directly motivating quality-aware or uncertainty-weighted fusion.
 
