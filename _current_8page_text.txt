@@ -1,0 +1,424 @@
+                IEEE TRANSACTIONS ON VEHICULAR TECHNOLOGY, VOL. XX, NO. XX, 2026                                                                         1
+
+
+
+    Efficient Multimodal Beam Prediction for Real-World 6G UAV
+Communications via Camera and Position-Derived Proxy-Channel Fusion
+                                    First A. Author, Second B. Author, and Third C. Author
+
+
+   Abstract— This paper studies low-overhead beam selection                  radar provide more direct spatial awareness at the cost of additional
+for real-world millimeter-wave unmanned aerial vehicle (UAV)                 payload, calibration, and power. We therefore focus on the camera-
+links using only camera and position observations available in
+                                                                             and-position setting available in Scenario 23 and augment the position
+DeepSense 6G Scenario 23. We combine EfficientNet-B3 RGB
+features with a deterministic position-derived proxy-channel lifting         record through deterministic proxy-channel lifting, avoiding measured
+and an optional motion-aware geometry branch. The proxy is not               CSI and extra active sensors at inference time.
+measured channel state information (CSI); it is a disclosed nonlinear           The resulting question is how much propagation-relevant structure
+transformation of the position record. A staged training schedule            can be extracted from the camera and position information already
+learns unimodal encoders, refines image–proxy fusion, and then
+tests whether explicit geometry adds value. On the fixed 32-beam             available to the UAV. We couple an efficient image backbone with
+partition, image–proxy fusion attains best-observed Top-1, Top-3,            two representations of the same positional observation: a geometry
+and Top-5 accuracies of 86.57%, 99.65%, and 99.91%, respectively,            vector preserving spatial and motion cues, and a compact proxy-
+compared with 85.43% Top-1 for image-only and 60.32% for proxy-              channel vector that lifts range and direction into attenuation- and
+only inference. Adding a separate geometry branch gives 86.39%
+                                                                             phase-inspired coordinates. The goal is not to reconstruct the physical
+Top-1, indicating redundancy under this split. Drift, perturbation,
+and group-Shapley analyses show that proxy lifting improves                  channel, but to expose useful nonlinear coordinates without measured
+candidate-list reliability but that static fusion is brittle when an         CSI.
+input modality is unavailable.                                                  The main contributions are summarized as follows:
+  Index Terms— 6G, beam prediction, drone communication,                        1) We formulate low-overhead 32-beam UAV beam ranking on
+EfficientNet-B3, multimodal learning, millimeter-wave, proxy                       DeepSense 6G Scenario 23 using synchronized RGB frames
+CSI, UAV.                                                                          and practical position records.
+                                                                                2) We introduce a transparent position-derived proxy-channel lifting
+                                                                                   that encodes range, direction, attenuation-inspired, and phase-
+                         I. I NTRODUCTION                                          inspired coordinates without measured CSI or extra active
+     Ixth-generation (6G) UAV links require narrow mmWave/sub-                     sensing.
+S    THz beams, but rapid three-dimensional motion, blockage, and
+orientation changes make exhaustive beam sweeping expensive in both
+                                                                                3) We develop a staged EfficientNet-B3 fusion pipeline with image,
+                                                                                   proxy, optional geometry, and Top-k recommendation interfaces.
+latency and radio resources. Sensing-aided learning addresses this              4) We evaluate ablations, train–test drift, controlled input stress,
+overhead by mapping side information to a small beam candidate set.                and group-Shapley explanations to separate nominal accuracy
+DeepSense 6G provides the required real-world alignment between                    from modality reliability.
+communication measurements and sensors, and its UAV-focused
+Scenario 23 contains RGB frames, practical position records, and                                    II. R ELATED W ORK
+60-GHz beam sweeps [1], [2].                                                    Table I retains the five principal studies used for the focused
+   Prior studies show complementary benefits and costs. Position             comparison; broader work is summarized in prose to keep the table
+is lightweight and already available on most aerial platforms, but           readable. The common objective is to reduce beam sweeping from
+practical GPS quality and evaluation choices strongly affect beam-           side information. Our distinction is the combination of an efficient
+prediction benefit [3]. Vision adds scene context and has improved           RGB encoder, explicitly disclosed position-derived proxy-channel
+real-world beam prediction and tracking [4]–[6], yet an image-only           lifting, optional motion-aware geometry, and a train–test drift audit.
+model must infer metric propagation geometry indirectly. LiDAR                  Temporal, cross-band, and low-complexity beam learning have used
+and radar provide more direct spatial awareness [7], [8]; a recent           dual-band fusion, meta-learning, auto-encoder LSTMs, continuous-
+Transactions study further demonstrates that real-world radar-aided          time ODE–LSTM models, over-the-air time-domain experiments,
+beam prediction and tracking require careful preprocessing, modular          and compact predictors [17]–[20], [23], [28]. Sensor-rich extensions
+baselines, temporal modeling, and deployment-oriented analysis [16].         include radar-aided prediction/tracking, multimodal transformers,
+These sensors are informative but add payload, calibration, power,           semantic or digital-twin transfer, camera-equipped drone experiments,
+and processing cost, which motivates the camera-and-position setting         smart-factory transfer learning, attention-based 3-D UAV prediction,
+studied here [9].                                                            UAV-specific visual backbones, and multi-candidate camera settings
+   Fig. 1 illustrates the sensing tradeoff that motivates this work. In a    [11]–[13], [15], [16], [24]–[27], [29], [30], [32]. Recent challenge, se-
+dynamic urban UAV mmWave link, mobility-induced misalignment,                curity, survey, position-aided, and GPS-aided studies further highlight
+building blockage, and multipath reflections make narrow-beam                cross-distribution robustness and deployment cost [21], [22], [31],
+selection difficult. Position-based prediction is lightweight but exposes    [33], [34].
+only geometric coordinates; RGB sensing adds scene context but must
+learn an indirect mapping from pixels to propagation state; LiDAR and                               III. M ETHODOLOGY
+  This paragraph of the first footnote will contain the date on which you    A. System Model and Beam-Label Construction
+submitted your paper for review, along with sponsor and financial support      We consider the real-world UAV link used in DeepSense 6G
+acknowledgment.
+  F. A. Author, S. B. Author, and T. C. Author are with the Department of
+                                                                             Scenario 23. The stationary unit contains an RGB camera and a
+Electrical and Electronic Engineering, [University Name], [City], [State],   16-element phased-array receiver operating in the 60-GHz band, while
+[Country] (e-mail: author@university.edu).                                   the drone carries a quasi-omnidirectional transmitter, GPS receiver,
+2                                                                                   IEEE TRANSACTIONS ON VEHICULAR TECHNOLOGY, VOL. XX, NO. XX, 2026
+
+
+
+
+Fig. 1. Real-world UAV mmWave beam-selection scenario and sensing tradeoffs. The link must maintain narrow-beam alignment under UAV mobility,
+blockage, and multipath, while position-only, vision-based, and sensor-rich approaches provide different information-cost profiles.
+
+                                                                              TABLE I
+                                                          F IVE M AIN R ELATED S TUDIES F ROM 2022–2025
+Paper                    Method                                Limitation for the Present Task             Connection / Upgrade in This Work
+Jiang    and     Alkhateeb
+                         Visual sequence-to-sequence future- Tracking-focused and not designed for current Uses a current-beam UAV classifier with image, proxy-
+(2022) [5]               beam tracking                         UAV image–proxy classification              channel, and geometry inputs
+Charan et al. (2022) [1] Real-world UAV prediction from camera ResNet-50 and separate sensing branches; no Adds EfficientNet-B3, staged fusion, and split-drift auditing
+                         or position                           proxy-channel or drift analysis
+Ahmad et al. (2023) [6]  YOLO-based vision/position models Depends on detected image regions and GPS- Learns full-frame visual features and fuses structured
+                         with stacking                         oriented learners                           geometry-derived inputs
+Charan and Alkhateeb Current/future sensing-aided UAV pre- Camera/GPS sensing without the present proxy- Adds an explicit proxy transformation and PSI/KS distri-
+(2025) [9]               diction and tracking                  feature and drift study                     bution analysis
+Zarei et al. (2025) [10] LSTM future-beam prediction using im- Future-step, single-modality comparison     Targets current-beam late fusion while retaining Top-k
+                         ages or GPS                                                                       evaluation
+
+
+
+and inertial sensors [1], [2]. Let F = {fq }Q−1
+                                            q=0 denote the receiver                  resizing and center cropping. Horizontal flipping is omitted because
+codebook. For sample i, the optimal beam is the codeword that                        left–right orientation encodes beam direction.
+maximizes the measured receive power,
+                       yi = arg          max         Pi,q .                   (1)    C. Train–Test Data-Drift Audit
+                                   q∈{0,...,Q−1}
+                                                                                       For each of the 26 shared numerical features, the fitting and test
+The raw measurement uses an oversampled 64-beam sweep. Following
+                                                                                     partitions are compared using population stability index (PSI), two-
+the reference study, every alternate power entry is retained to obtain
+                                                                                     sample Kolmogorov–Smirnov (KS) statistic, and standardized mean
+Q = 32 effective candidates before applying (1). When the task
+                                                                                     shift. We use PSI < 0.10 (low), 0.10 ≤ PSI < 0.25 (moderate), and
+CSV already provides the resulting beam label, its one-based index
+                                                                                     PSI ≥ 0.25 (high). The largest shifts occur in speed (PSI = 0.473, KS
+is converted to zero-based form after range validation; no pairwise
+                                                                                     = 0.273), ∆x (PSI = 0.308, KS = 0.128), and ∆y (PSI = 0.249,
+floor-division heuristic is applied.
+                                                                                     KS = 0.131), whereas the beam-label distributions remain close
+   Each learning instance is
+                                                                                     (DJS = 0.0081). Thus, the split tests robustness to a different motion
+                             Si = (Ii , gi , ci , yi ),                       (2)    profile, not unrestricted cross-scenario generalization. Algorithm 2
+where Ii is the RGB frame, gi is a geometry-and-motion vector, and                   summarizes the audit.
+ci is the geometry-derived proxy-channel vector. The classifier fΘ
+produces logits zi ∈ R32 and posterior scores pi = softmax(zi ).                     D. Geometry and Proxy-Channel Features
+                                                                                       Let (xi , yipos ) denote the two coordinates available for sample i.
+B. Dataset Alignment and Preprocessing                                               The 15-dimensional geometry vector is
+                                                                                                 q
+  Image and position tables are joined by sample index; unresolved                        ri = x2i + (yipos )2 ,            θi = atan2(yipos , xi ),   (3)
+images or missing position records are excluded. The fixed partitions
+contain 6,832 training, 3,416 validation, and 1,139 test examples.                        ∆xi = xi − xi−1 ,                          ∆yi = yipos − yi−1
+                                                                                                                                                    pos
+                                                                                                                                                        ,                (4)
+                                                                                                q
+After model selection, training and validation are combined into                           vi = (∆xi )2 + (∆yi )2 ,                    ψi = atan2(∆yi , ∆xi ),           (5)
+10,248 fitting samples, while the official test partition is retained for
+evaluation. The output contains all 32 candidates, with 29 classes                   followed by
+observed in the aligned split. Training images are resized, randomly                     gi = [xi , yipos , ri , θi , sin θi , cos θi , x2i , (yipos )2 , xi yipos ,
+cropped to 224 × 224, mildly color-jittered, rotated within ±5◦ , and
+randomly erased with probability 0.10; evaluation uses deterministic                                                        ∆xi , ∆yi , vi , ψi , sin ψi , cos ψi ]T .   (6)
+AUTHOR et al.: MULTIMODAL BEAM PREDICTION FOR REAL-WORLD 6G UAV COMMUNICATIONS                                                                                   3
+
+
+
+Temporal differences are computed after sorting each partition by                                                 TABLE II
+sample index, and geometry features are standardized using fitting-set                T RAINED C OMPONENT A BLATION ON THE F IXED E VALUATION PARTITION
+statistics.                                                                                        Variant       Omitted Top-1 Drop Top-3 Top-5
+   To expose nonlinear distance and direction structure, we define                                 Proxy only    RGB      60.32 26.25 91.04 97.72
+a normalized reference wavelength λ0 = 1, an attenuation-inspired                                  Image only    Proxy    85.43 1.14 99.56 99.82
+                                                                                                   Image + proxy Geometry 86.57 0.00 99.65 99.91
+term ai = (ri + ε)−1 , and a phase-inspired term ϕi = 2πri /λ0 . The                               Full fusion   None     86.39 0.18 99.30 99.82
+11-dimensional raw proxy vector is
+                                                                                                                  TABLE III
+  ci = [ri , xi , yipos , θi , sin θi , cos θi , ϕi , ai , log(1 + ri ),
+  e                                                                                    F EATURE -G ROUP S UPPRESSION S ENSITIVITY OF THE I MAGE –P ROXY
+                                                   ai cos ϕi , ai sin ϕi ]T .   (7)                              P REDICTOR
+Component magnitudes are min–max normalized with fitting-set                                    Suppressed or Degraded Cue             Top-1   Drop Retained
+                                                                                                None (clean input)                     86.57    0.00 100.0%
+extrema to obtain ci ∈ [0, 1]11 . Equation (7) is a position lifting
+                                                                                                Visual content (black frame)           44.60   41.97 51.5%
+only: it neither estimates the complex propagation channel nor uses                             Visual intensity (25% brightness)      54.08   32.49 62.5%
+CSI measurements at inference time.                                                             Proxy vector (all 11 entries zeroed)    8.52   78.05  9.8%
+                                                                                                Proxy structure (NLOS-like shift)      84.11    2.46  97.2%
+                                                                                                Proxy precision (noise, σ = 0.1)       64.53   22.04 74.5%
+E. Staged Multimodal Network
+   Fig. 2 summarizes the network. The image branch uses ImageNet-                     current notebook reports the best checkpoint observed during the
+pretrained EfficientNet-B3 [14]; the early stem and first block are                   fixed-partition development sweep; therefore, the results are fixed-split
+frozen, later blocks are fine-tuned, and global pooling yields a 1,536-               model-selection evidence, not statistically independent post-selection
+dimensional feature.                                                                  estimates.
+   The proxy branch is a two-layer 256-unit MLP with batch normal-                       For the final stage, cross-entropy with label smoothing ϵ = 0.03 is
+ization, GELU, and dropout; after proxy-only training, its classifier is              used:
+removed and its 256-dimensional representation is retained. Image                                           N Q−1                           
+                                                                                                        1 XX                               ϵ
+and proxy features are concatenated and mapped by a LayerNorm–                              LCE = −                   (1 − ϵ)⊮(q = yi ) +      log pi,q . (9)
+MLP head to a refined 256-dimensional image–proxy representation.                                       N                                  Q
+                                                                                                            i=1 q=0
+The optional geometry branch maps 15 inputs to a 96-dimensional                       Performance is reported using Top-k accuracy for k ∈ {1, 3, 5},
+embedding, which is concatenated with the refined feature before
+                                                                                                                         N
+a 32-logit final classifier. During this final stage, the image–proxy                                             100 X
+                                                                                                   Acc@ k =             ⊮[yi ∈ TopK(pi , k)] .                 (10)
+network is frozen and only the geometry encoder and final head are                                                 N
+                                                                                                                        i=1
+optimized.
+   More formally, let EI , EC , and EG denote the image, proxy, and                   Top-1 measures exact beam selection, whereas Top-3 and Top-5
+geometry encoders, respectively; let FIP denote the image–proxy                       quantify the probability that a short refinement sweep contains the
+refinement head; and let FO be the final classifier. The two fusion                   optimal beam.
+operations can be written as
+                                                                 
+   hIP
+     i = FIP ([EI (Ii ); EC (ci )]) ,   zi = FO [hIP i ; EG (gi )] ,                                   V. R ESULTS AND D ISCUSSION
+                                                                     (8)
+where [·; ·] denotes concatenation. Encoder freezing yields a block-                  A. Ablation of the Input Representations
+wise schedule in which auxiliary heads learn reusable modality                           Table II and Fig. 3 compare the four trained variants. The proxy-
+representations and are discarded before inference; this also makes                   only branch reaches 60.32% Top-1 accuracy without measured CSI,
+ablations comparable across variants.                                                 while image-only inference reaches 85.43%, confirming vision as the
+                                                                                      stronger standalone cue on this split.
+F. Staged Training Procedure                                                             Image–proxy fusion gives the strongest observed result: 86.57%
+  Algorithm 1 gives the fitting schedule; Algorithm 2 gives the split                 Top-1, 99.65% Top-3, and 99.91% Top-5. Thus, a three-candidate
+audit.                                                                                shortlist misses the correct beam in only about four of 1,139 test
+                                                                                      samples. The explicit geometry branch does not improve this result: it
+                                                                                      is 0.18 points lower at Top-1 and 0.35 points lower at Top-3. Because
+G. Inference-Time Beam Recommendation
+                                                                                      only one seeded run is available, the difference is descriptive rather
+   After training, the network returns an ordered Top-k candidate list                than statistically conclusive; nevertheless, the result suggests that
+that can be followed by a short radio refinement sweep. Algorithm 3                   the proxy already captures much of the useful range and direction
+gives the inference interface.                                                        structure, while motion terms are also the strongest drifted variables.
+                                                                                         Table III applies post-hoc interventions to the strongest image–proxy
+                     IV. E XPERIMENTAL S ETUP                                         checkpoint. Complete proxy removal is most damaging, reducing Top-
+   The implementation uses PyTorch, timm EfficientNet-B3, CUDA-                       1 by 78.05 points, while a black image causes a 41.97-point loss.
+enabled Google Colab, fixed seed 42, and mini-batches of 16. All                      The NLOS-like perturbation causes only a 2.46-point loss, indicating
+normalizers are fitted only on the 10,248-sample fitting set. The                     tolerance to moderate proxy displacement but not to a missing proxy
+image branch is trained for 20 epochs with AdamW using learning                       embedding.
+rates 5 × 10−5 for the unfrozen backbone and 3 × 10−4 for the                            Fig. 4 shows that the fusion head relies strongly on the proxy
+head. The proxy MLP is trained for 100 epochs with learning rate                      embedding and is poorly calibrated for its absence, even though
+3 × 10−4 and weight decay 10−3 . The image–proxy and geometry                         RGB remains highly informative when trained independently. It also
+heads are then trained for 20 and 32 epochs, respectively, with frozen                supports a two-stage operating mode: the network proposes a short
+preceding encoders, cosine annealing, and gradient clipping. The                      ordered list and the radio confirms the final beam within that list.
+4                                                                                IEEE TRANSACTIONS ON VEHICULAR TECHNOLOGY, VOL. XX, NO. XX, 2026
+
+
+
+
+Fig. 2. Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.
+
+Algorithm 1 Training Procedure of the Proposed Predictor                         Algorithm 2 Train–Test Data-Drift Audit
+Require: Dfit , Dtest , Q = 32                                                   Require: Dfit , Dtest , features V
+Ensure: Trained fΘ and Top-k scores                                              Ensure: Drift report R and DJS
+  Align records; construct yi , gi , ci by (1)–(7)                                 Initialize R ← ∅
+  Fit all normalizers on Dfit only                                                 for each v ∈ V do
+  Train image encoder/head for 20 epochs                                               Remove missing/nonfinite values in both partitions
+  Train proxy encoder/head for 100 epochs                                              Bin by fitting-set quantiles; compute PSI, KS, and mean shift
+  Drop auxiliary heads; freeze image and proxy encoders                                Assign low/moderate/high drift; append metrics to R
+  Train image–proxy fusion head for 20 epochs                                      end for
+  Freeze the image–proxy network                                                   Sort R by PSI and KS
+  Train geometry encoder and final head for 32 epochs with smoothed CE, cosine     Compute DJS from beam-label histograms
+  annealing, and gradient clipping                                                 return R, DJS
+  Evaluate on Dtest for k ∈ {1, 3, 5}
+  return fΘ , Acc@ k
+
+
+
+Algorithm 3     Inference-Time Top-k Beam Recommendation
+                     pos
+                                                                                                            TABLE IV
+Require: Ii , (xi , yi     ), encoders, normalizers, shortlist size k             TOP -1 ACCURACY U NDER C ONTROLLED T EST-T IME P ERTURBATIONS
+                                   (k)
+Ensure: Ordered beam shortlist Bi and confidence scores
+  Preprocess Ii ; construct and normalize gi , ci                                                Condition              Proxy Image Image+Proxy
+  Compute hI = EI (Ii ), hC = EC (ci ), and hIP = FIP ([hI ; hC ])                               Clean input            60.32 85.43    86.57
+    if the deployed checkpoint uses the full-fusion head then                                    Black image            60.32 23.18    44.60
+        Compute hG = EG (gi ) and zi = FO ([hIP ; hG ])                                          25% image brightness 60.32 25.37      54.08
+    else                                                                                         Zeroed proxy vector     4.83 85.43     8.52
+        Compute zi using the image–proxy classification head                                     NLOS-like perturbation 31.43 85.43    84.11
+    end if                                                                                       Proxy noise, σ = 0.1 17.56 85.43      64.53
+    Sort softmax(zi ) in descending order
+                               (k)
+    return first k beams as Bi with scores                                       point loss. Thus, static concatenation does not automatically route
+                                                                                 decisions toward the healthier modality; modality-presence indicators,
+B. Controlled Input-Stress Evaluation                                            reliability-aware gates, and random modality masking are required
+                                                                                 for deployment.
+   Table IV reports deterministic test-time perturbations: black image,
+25% brightness, zeroed proxy, synthetic NLOS-like proxy shift, and               C. Explainable Multimodal Attribution Analysis
+Gaussian proxy noise. These are diagnostic stress tests, not substitutes
+for measured blockage or sensor-failure datasets.                                  We use performance-based group Shapley values to explain image
+                                                                                 and proxy contributions over the full evaluation partition. Let A(S)
+   Fig. 5 shows asymmetric failure. Under a black image, fusion
+                                                                                 be Top-1 accuracy when modality subset S is available, M = {I, P },
+retains 44.60% accuracy versus 23.18% for image-only, so the proxy
+                                                                                 and A(∅) = 100/32 = 3.125%. The attribution of group m is
+supplies useful fallback information. The reverse case is more severe:
+zeroing the proxy reduces fusion to 8.52% although the independently
+                                                                                             X       |S|!(|M| − |S| − 1)!
+                                                                                   ϕm =                                    [A(S ∪ {m}) − A(S)] .
+trained image model remains at 85.43%. Gaussian proxy noise lowers                                          |M|!
+                                                                                            S⊆M\{m}
+fusion to 64.53%, whereas the NLOS-like shift causes only a 2.46-                                                                                      (11)
+AUTHOR et al.: MULTIMODAL BEAM PREDICTION FOR REAL-WORLD 6G UAV COMMUNICATIONS   5
+
+
+
+
+Fig. 3. Ablation of the four implemented input configurations. The image–
+proxy model gives the strongest best-observed result across all three
+candidate-list sizes.
+
+Unlike pixel saliency, this diagnostic attributes complete sensing
+branches and is reproducible from full-partition ablation scores.
+   Fig. 6 assigns about 65.0% of above-chance clean performance
+to the image branch and 35.0% to the proxy branch. Under a black
+image, image attribution contracts to 2.2 points and proxy attribution
+rises to 39.3 points; under a zeroed proxy, proxy attribution becomes
+−37.6 points. The negative sign shows that the fusion head can be
+harmed by an invalid branch rather than merely ignoring it, directly
+motivating quality-aware or uncertainty-weighted fusion.
+
+D. Deployment Implications and Threats to Validity
+   Top-k accuracy has a direct beam-management meaning: Top-3
+examines only 3/32 = 9.375% of the codebook while retaining the
+correct beam for 99.65% of test samples, and Top-5 raises retention to
+99.91%. These values quantify candidate-set reduction only; switching
+latency, recovery delay, energy, and edge-device memory were not
+measured. The stress tests also show that unconditional concatenation
+is unsafe when a modality is unavailable. A practical system should
+retain independently usable image and proxy heads, estimate branch
+confidence, and invoke fusion only when both inputs pass quality
+checks.
+   The drift audit and ablation should be interpreted within four bound-
+aries. First, all results use one real-world scenario, one partition, and
+one pseudorandom seed; cross-site, cross-weather, trajectory-disjoint,
+and repeated-seed generalization remain unmeasured. Second, because
+best checkpoints are reported from a fixed-partition sweep, the values
+are model-development evidence; a definitive study should select
+checkpoints only on a training-held validation set and evaluate the
+test partition once. Third, the perturbations are synthetic diagnostics,
+not a distribution of naturally collected camera or radio faults. Fourth,
+group-Shapley values are functional model-reliance attributions, not
+causal effects of physical sensors. These limits do not invalidate
+the comparison, but they prevent claims of statistical superiority or
+deployment readiness.
+6                                                                            IEEE TRANSACTIONS ON VEHICULAR TECHNOLOGY, VOL. XX, NO. XX, 2026
+
+
+
+
+            (a) Feature-group suppression loss.                                    (b) Candidate-list retention and residual miss probability.
+Fig. 4. Reliability of the image–proxy predictor. Complete proxy removal is the most damaging intervention, while Top-k shortlisting reduces
+image–proxy miss probability from 13.43% at k = 1 to 0.35% at k = 3 and 0.09% at k = 5.
+
+
+
+
+           (a) Top-1 under perturbations.                       (b) Normalized retention.                                   (c) Fusion–fallback margin.
+Fig. 5. Controlled input-stress diagnostics. Fusion helps on clean input but can trail the stronger unimodal fallback when one modality is corrupted or
+unavailable.
+AUTHOR et al.: MULTIMODAL BEAM PREDICTION FOR REAL-WORLD 6G UAV COMMUNICATIONS                                                            7
+
+
+
+
+      (a) Clean-input global group-Shapley decomposition.                       (b) Corruption-conditioned modality attribution.
+Fig. 6. Explainable multimodal attribution. Image and proxy contribute 54.28 and 29.17 percentage points beyond chance on clean input; under
+corruption, invalid proxy values can receive negative attribution and drive the fusion head away from image-supported decisions.
+8                                                                                IEEE TRANSACTIONS ON VEHICULAR TECHNOLOGY, VOL. XX, NO. XX, 2026
+
+
+
+                          VI. C ONCLUSION                                        [15] U. Demirhan and A. Alkhateeb, “Radar aided 6G beam prediction:
+                                                                                      Deep learning algorithms and real-world demonstration,” in Proc. IEEE
+   This work developed a staged 32-beam predictor that combines                       Wireless Commun. Netw. Conf. (WCNC), 2022, pp. 2655–2660, doi:
+EfficientNet-B3 visual features with transparent position-derived                     10.1109/WCNC51071.2022.9771564.
+proxy-channel lifting and an optional geometry branch. On the fixed              [16] U. Demirhan and A. Alkhateeb, “Radar-aided beam prediction and
+Scenario 23 partition, image–proxy fusion achieved the strongest best-                tracking: Will it work in the real world?”, IEEE Trans. Commun., vol.
+                                                                                      74, pp. 4336–4352, 2026, doi: 10.1109/TCOMM.2026.3655783.
+observed result, with 86.57% Top-1 and 99.91% Top-5 accuracy. The
+                                                                                 [17] K. Ma, S. Du, H. Zou, W. Tian, Z. Wang, and S. Chen, “Deep learning
+proxy improved image-only Top-1 accuracy by 1.14 points, whereas                      assisted mmWave beam prediction for heterogeneous networks: A dual-
+the additional geometry branch did not improve the best fusion model.                 band fusion approach,” IEEE Trans. Commun., vol. 71, no. 1, pp. 115–130,
+Drift, stress, and group-Shapley analyses further showed that the proxy               Jan. 2023, doi: 10.1109/TCOMM.2022.3222345.
+improves candidate-list reliability but that static fusion can fail when         [18] R. Yang, Z. Zhang, X. Zhang, C. Li, Y. Huang, and L. Yang, “Meta-
+                                                                                      learning for beam prediction in a dual-band communication system,”
+an input branch is unavailable. Future validation should use validation-              IEEE Trans. Commun., vol. 71, no. 1, pp. 145–157, Jan. 2023, doi:
+only checkpoint selection, repeated seeds, trajectory-disjoint testing,               10.1109/TCOMM.2022.3223066.
+naturally occurring sensor-loss sequences, calibrated uncertainty, and           [19] K. Ma, F. Zhang, W. Tian, and Z. Wang, “Continuous-time mmWave
+edge-platform latency/energy measurements.                                            beam prediction with ODE-LSTM learning architecture,” IEEE Wire-
+                                                                                      less Commun. Lett., vol. 12, no. 1, pp. 187–191, Jan. 2023, doi:
+                                                                                      10.1109/LWC.2022.3221159.
+                               R EFERENCES                                       [20] S. H. A. Shah and S. Rangan, “Multi-cell multi-beam prediction
+                                                                                      using auto-encoder LSTM for mmWave systems,” IEEE Trans. Wire-
+ [1] G. Charan et al., “Towards real-world 6G drone communication: Position           less Commun., vol. 21, no. 12, pp. 10366–10380, Dec. 2022, doi:
+     and camera aided beam prediction,” in Proc. IEEE Global Commun.                  10.1109/TWC.2022.3183632.
+     Conf. (GLOBECOM), 2022, pp. 2951–2956, doi: 10.1109/GLOBE-                  [21] F. O. Catak, M. Kuzlu, E. Catak, U. Cali, and D. Unal, “Security
+     COM48099.2022.10000718.                                                          concerns on machine learning solutions for 6G networks in mmWave
+ [2] A. Alkhateeb et al., “DeepSense 6G: A large-scale real-world multi-              beam prediction,” Phys. Commun., vol. 52, Art. no. 101626, 2022, doi:
+     modal sensing and communication dataset,” IEEE Commun. Mag., vol.                10.1016/j.phycom.2022.101626.
+     61, no. 9, pp. 122–128, Sep. 2023, doi: 10.1109/MCOM.006.2200730.           [22] G. Charan, U. Demirhan, J. Morais, A. Behboodi, H. Pezeshki, and
+ [3] J. Morais, A. Behboodi, H. Pezeshki, and A. Alkhateeb, “Position-aided           A. Alkhateeb, “Multi-modal beam prediction challenge 2022: To-
+     beam prediction in the real world: How useful GPS locations actually             wards generalization,” arXiv preprint arXiv:2209.07519, 2022, doi:
+     are?” in Proc. IEEE Int. Conf. Commun. (ICC), 2023, pp. 1824–1829,               10.48550/arXiv.2209.07519.
+     doi: 10.1109/ICC45041.2023.10278998.                                        [23] Q. Li et al., “Machine learning based time domain millimeter-wave
+ [4] G. Charan, T. Osman, A. Hredzak, N. Thawdar, and A. Alkhateeb,                   beam prediction for 5G-Advanced and beyond: Design, analysis, and
+     “Vision-position multi-modal beam prediction using real millimeter wave          over-the-air experiments,” IEEE J. Sel. Areas Commun., vol. 41, no. 6,
+     datasets,” in Proc. IEEE Wireless Commun. Netw. Conf. (WCNC), 2022,              pp. 1787–1809, Jun. 2023, doi: 10.1109/JSAC.2023.3275613.
+     pp. 2727–2731, doi: 10.1109/WCNC51071.2022.9771835.                         [24] Y. Tian, Q. Zhao, Z. E. A. Kherroubi, F. Boukhalfa, K. Wu, and F. Bader,
+ [5] S. Jiang and A. Alkhateeb, “Computer vision aided beam track-
+     ing in a real-world millimeter wave deployment,” in Proc. IEEE                   “Multimodal transformers for wireless communications: A case study
+     GLOBECOM Workshops, 2022, pp. 142–147, doi: 10.1109/GCWk-                        in beam prediction,” ITU J. Future Evol. Technol., vol. 4, no. 3, pp.
+     shps56602.2022.10008648.                                                         461–471, 2023, doi: 10.52953/jwra8095.
+ [6] I. Ahmad, A. R. Khan, R. N. B. Rais, A. Zoha, M. A. Imran,                  [25] S. Imran, G. Charan, and A. Alkhateeb, “Environment semantic aided
+     and S. Hussain, “Vision-assisted beam prediction for real world                  communication: A real world demonstration for beam prediction,” in
+     6G drone communication,” in Proc. IEEE 34th Annu. Int. Symp.                     Proc. IEEE Int. Conf. Commun. Workshops (ICC Workshops), 2023, pp.
+     Pers., Indoor Mobile Radio Commun. (PIMRC), 2023, pp. 1–7, doi:                  48–53, doi: 10.1109/ICCWorkshops57953.2023.10283602.
+     10.1109/PIMRC56721.2023.10294031.                                           [26] S. Jiang and A. Alkhateeb, “Digital twin based beam prediction: Can
+ [7] S. Jiang, G. Charan, and A. Alkhateeb, “LiDAR aided future beam                  we train in the digital world and deploy in reality?” in Proc. IEEE
+     prediction in real-world millimeter wave V2I communications,” IEEE               Int. Conf. Commun. Workshops (ICC Workshops), 2023, pp. 36–41, doi:
+     Wireless Commun. Lett., vol. 12, no. 2, pp. 212–216, Feb. 2023, doi:             10.1109/ICCWorkshops57953.2023.10283592.
+     10.1109/LWC.2022.3219409.                                                   [27] G. Charan, A. Hredzak, and A. Alkhateeb, “Millimeter wave drones with
+ [8] H. Luo, U. Demirhan, and A. Alkhateeb, “Millimeter wave V2V beam                 cameras: Computer vision aided wireless beam prediction,” in Proc. IEEE
+     tracking using radar: Algorithms and real-world demonstration,” in Proc.         Int. Conf. Commun. Workshops (ICC Workshops), 2023, pp. 1896–1901,
+     31st Eur. Signal Process. Conf. (EUSIPCO), 2023, pp. 740–744, doi:               doi: 10.1109/ICCWorkshops57953.2023.10283784.
+     10.23919/EUSIPCO58844.2023.10289752.                                        [28] M. Q. Khan, A. Gaber, M. Parvini, P. Schulz, and G. Fettweis, “A
+ [9] G. Charan and A. Alkhateeb, “Sensing-aided 6G drone communications:              low-complexity machine learning design for mmWave beam prediction,”
+     Real-world datasets and demonstration,” IEEE Open J. Commun. Soc.,               IEEE Wireless Commun. Lett., vol. 13, no. 6, pp. 1551–1555, Jun. 2024,
+     vol. 6, pp. 8745–8774, 2025, doi: 10.1109/OJCOMS.2025.3612320.                   doi: 10.1109/LWC.2024.3381447.
+[10] Z. Zarei, F. D. Tilahun, and C. G. Kang, “LSTM-based beam pre-              [29] B. Shi, M. Li, M.-M. Zhao, M. Lei, and L. Li, “Multimodal deep learning
+     diction for 6G drone communications: Image vs. GPS-based sens-                   empowered millimeter-wave beam prediction,” in Proc. IEEE 99th Veh.
+     ing,” in Proc. 30th Asia-Pacific Conf. Commun. (APCC), 2025, doi:                Technol. Conf. (VTC2024-Spring), 2024, pp. 1–6, doi: 10.1109/VTC2024-
+     10.23919/APCC64555.2025.11279910.                                                Spring62846.2024.10683225.
+[11] Z. Zarei, F. D. Tilahun, and C. G. Kang, “Vision-assisted beam prediction   [30] M. E. Rahman, M. S. Munir, and S. Shetty, “An attention-based AI model
+     for UAV-enabled millimeter-wave communications using SE-ResNet50,”               for 3D beam prediction in THz unmanned aerial vehicle communication,”
+     in Proc. 14th Int. Conf. Inf. Commun. Technol. Converg. (ICTC), 2023,            in Proc. Int. Conf. Comput., Netw. Commun. (ICNC), 2024, pp. 761–766,
+     pp. 1659–1661, doi: 10.1109/ICTC58733.2023.10392688.                             doi: 10.1109/ICNC59896.2024.10556146.
+[12] Y. Yang, F. Gao, X. Tao, G. Liu, and C. Pan, “Environment semantics         [31] Q. Xue et al., “A survey of beam management for mmWave and THz
+     aided wireless communications: A case study of mmWave beam                       communications towards 6G,” IEEE Commun. Surveys Tuts., vol. 26, no.
+     prediction and blockage prediction,” IEEE J. Sel. Areas Commun., vol.            3, pp. 1520–1559, 2024, doi: 10.1109/COMST.2024.3361991.
+     41, no. 7, pp. 2025–2040, Jul. 2023, doi: 10.1109/JSAC.2023.3280966.        [32] Y. Feng, C. Zhao, F. Gao, Y. Zhang, and S. Ma, “Environment sensing-
+[13] G. Charan, M. Alrabeiah, T. Osman, and A. Alkhateeb, “Camera based               aided beam prediction with transfer learning for smart factory,” IEEE
+     mmWave beam prediction: Towards multi-candidate real-world scenarios,”           Trans. Wireless Commun., vol. 24, no. 1, pp. 676–690, Jan. 2025, doi:
+     IEEE Trans. Veh. Technol., vol. 74, no. 4, pp. 5897–5913, 2025, doi:             10.1109/TWC.2024.3498058.
+     10.1109/TVT.2024.3506948.                                                   [33] A. A. E. M. M. Gouda, E. K. I. Hamad, A. I. Hussein, M. M. Mabrook,
+[14] M. Tan and Q. V. Le, “EfficientNet: Rethinking model scaling for                 and A. A. Donkol, “Enhanced position-aided beam prediction using real-
+     convolutional neural networks,” in Proc. 36th Int. Conf. Mach. Learn.            world data and enhanced-convolutional neural networks,” IEEE Access,
+     (ICML), vol. 97, 2019, pp. 6105–6114.                                            vol. 13, pp. 74917–74929, 2025, doi: 10.1109/ACCESS.2025.3563797.
+                                                                                 [34] V. A. Nugroho and B. M. Lee, “GPS-aided deep learning for beam
+                                                                                      prediction and tracking in UAV mmWave communication,” IEEE Access,
+                                                                                      vol. 13, pp. 117065–117077, 2025, doi: 10.1109/ACCESS.2025.3586594.
+
