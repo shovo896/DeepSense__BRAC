@@ -283,7 +283,14 @@ Top-1 measures exact beam selection, whereas Top-3 and Top-5 quantify the probab
 
 \subsection{Ablation of the Input Representations}
 
-Table~\ref{tab:ablation_results} and Fig.~\ref{fig:ablation_topk} compare the four trained variants. The proxy-only branch reaches 60.32\% Top-1 accuracy without measured CSI, while image-only inference reaches 85.43\%, confirming vision as the stronger standalone cue on this split.
+Fig.~\ref{fig:ablation_topk} and Table~\ref{tab:ablation_results} compare the four trained variants. The proxy-only branch reaches 60.32\% Top-1 accuracy without measured CSI, while image-only inference reaches 85.43\%, confirming vision as the stronger standalone cue on this split.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/results_ablation_topk.png}
+\caption{Ablation of the four implemented input configurations. The image--proxy model gives the strongest best-observed result across all three candidate-list sizes.}
+\label{fig:ablation_topk}
+\end{figure}
 
 \begin{table}[H]
 \caption{Trained Component Ablation on the Fixed Evaluation Partition}
@@ -303,13 +310,6 @@ Full fusion & None & 86.39 & 0.18 & 99.30 & 99.82 \\
 \hline
 \end{tabular}
 \end{table}
-
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=\columnwidth]{figures/results_ablation_topk.png}
-    \caption{Ablation of the four implemented input configurations. The image--proxy model gives the strongest best-observed result across all three candidate-list sizes.}
-    \label{fig:ablation_topk}
-\end{figure}
 
 Image--proxy fusion gives the strongest observed result: 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5. Thus, a three-candidate shortlist misses the correct beam in only about four of 1,139 test samples. The explicit geometry branch does not improve this result: it is 0.18 points lower at Top-1 and 0.35 points lower at Top-3. Because only one seeded run is available, the difference is descriptive rather than statistically conclusive; nevertheless, the result suggests that the proxy already captures much of the useful range and direction structure, while motion terms are also the strongest drifted variables.
 
