@@ -1,0 +1,1154 @@
+4336                                                                                               IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+
+Radar-Aided Beam Prediction and Tracking: Will It
+            Work in the Real World?
+                                 Umut Demirhan              and Ahmed Alkhateeb , Senior Member, IEEE
+
+   Abstract—Millimeter wave (mmWave) and terahertz (THz)                          about the surrounding environment and the transmitter/receiver
+communication systems require precise beam alignment, but the                     locations could potentially help the mmWave beam selection
+extensive beam training process creates significant overhead,                     problem. An efficient way to acquire this awareness is by using
+especially challenging for latency-sensitive and highly mobile
+applications like vehicular and augmented reality. To address                     low-cost radar sensors such as those initially designed for radar
+this critical issue, this paper presents an in-depth machine                      applications [3] or by leveraging joint communication-radar
+learning study on radar-aided mmWave beam prediction and                          systems [4], [5], [6]. The primary advantage is the significant
+tracking. For the beam prediction task, we develop and evaluate                   reduction in signaling overhead for critical beam management
+various machine learning-based solutions, utilizing preprocessing                 procedures at a low cost. Unlike purely reactive protocols,
+techniques on the radar signals to extract relevant features.
+For beam tracking, we propose a modular approach integrating                      a radar-aided system can proactively determine the optimal
+classical radar tracking with an extended Kalman filter and                       beam, ensuring link stability during high-mobility tracking
+machine learning classification, alongside various end-to-end deep                and minimizing the search space during initial access. This
+learning architectures leveraging CNNs, ResNet, LSTMs, and                        preemptive knowledge not only improves link reliability but
+transformers to directly learn the mapping from radar data to                     also boosts the overall spectral efficiency of the network.
+optimal beams. The proposed methods are assessed using the
+large-scale real-world DeepSense 6G dataset, which provides                       These advantages, however, requires accurately translating the
+co-existing mmWave beam training and radar measurements                           raw radar data into precise beamforming decisions, which is
+in a realistic vehicular communication scenario. Our extensive                    especially difficult using low-cost radar sensors. The inherent
+comparative analysis across various settings demonstrates the                     noise, limited resolution, and the indirect relationship between
+effectiveness of the proposed approaches, achieving high beam                     radar reflections/clutter and optimal communication beams
+prediction accuracy while significantly reducing beam training
+overhead, and yields critical insights into the performance char-                 pose significant challenges.
+acteristics of different machine learning models for radar-aided                     The task of accurately predicting and tracking optimal
+beam prediction and tracking, providing valuable guidance for                     mmWave/THz beams in real-world mobile scenarios presents
+the development of advanced sensing-assisted beam management                      significant challenges due to the dynamic nature of user
+techniques in mobile networks.                                                    mobility, environmental obstructions, and complex signal
+  Index Terms—Sensing-aided beamforming, integrated sensing                       propagation characteristics. Machine learning (ML) techniques
+and communications, machine learning (ML).                                        offer a powerful paradigm to address these complexities by
+                                                                                  learning intricate patterns directly from data, adapting to
+                       I. I NTRODUCTION
+                                                                                  diverse and unseen environments, and potentially surpassing
+
+M       ILLIMETER wave (mmWave) and terahertz (THz)
+        communications systems rely on the beamforming
+gains of the narrow beams to achieve sufficient signal power
+                                                                                  the limitations of traditional model-based approaches. In par-
+                                                                                  ticular, deep learning models have demonstrated remarkable
+                                                                                  capabilities in extracting high-level features from raw sensory
+at the receiver. Finding the best narrow beam (or beam pair),
+                                                                                  data, making them well-suited for the task of learning the
+however, requires high beam training overhead, which makes
+                                                                                  complex relationships between radar measurements and opti-
+it hard for these systems to support highly mobile applications
+                                                                                  mal beam configurations. Furthermore, modular approaches
+such as vehicular, drone, or augmented/virtual reality commu-
+                                                                                  that integrate ML with domain-specific knowledge from radar
+nications [2]. One important observation here is that the beam
+                                                                                  and communication systems can provide a balance between
+selection problem highly relies on the transmitter/receiver
+                                                                                  performance and interpretability. With this in mind, this paper
+locations and the geometry/characteristics of the surround-
+                                                                                  investigates the potential of leveraging external radar sensory
+ing environment. This means that acquiring some awareness
+                                                                                  data to guide the beams through an in-depth machine learning
+  Received 16 November 2024; revised 28 March 2025 and 22 August                  study focused on radar-aided mmWave beam prediction and
+2025; accepted 28 December 2025. Date of publication 19 January 2026;             tracking, where we develop and evaluate a range of solutions
+date of current version 13 February 2026. This work was supported by
+the National Science Foundation (NSF) under Grant 2048021. An earlier
+                                                                                  using real-world data representing a vehicle-to-infrastructure
+version of this paper was presented in part at the 2022 IEEE Wireless             communication scenario.
+Communications and Networking Conference (WCNC), Austin, TX, USA,
+April 2022 [DOI: 10.1109/WCNC51071.2022.9771564]. The associate editor            A. Literature Review
+coordinating the review of this article and approving it for publication was C.
+Pan. (Corresponding author: Ahmed Alkhateeb.)                                        Leveraging sensory data to aid the communications for var-
+  The authors are with the School of Electrical, Computer and Energy              ious problems, including beam management [7], [8], [9], [10],
+Engineering, Arizona State University, Tempe, AZ 85281 USA (e-mail:
+udemirhan@asu.edu; alkhateeb@asu.edu).                                            [11], [12], [13], [14], [15], [16], blockage prediction [17], [18],
+  Digital Object Identifier 10.1109/TCOMM.2026.3655783                            resource allocation [19], has garnered significant attention.
+              0090-6778 © 2026 IEEE. All rights reserved, including rights for text and data mining, and training of artificial intelligence and
+                        similar technologies. Personal use is permitted, but republication/redistribution requires IEEE permission.
+                                      See https://www.ieee.org/publications/rights/index.html for more information.
+            Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                    4337
+
+
+
+Specifically for beam management, some early works, like [7],                  tion of this work has focused on simulation data (refer to
+[8], proposed using sub-6GHz channels, which are generally                     [21]). In contrast, research utilizing real-world data has been
+easier to acquire, to guide beam selection. However, this                      more limited. Our prior work [1] introduced deep learning
+approach still necessitates the allocation of wireless commu-                  solutions for beam prediction and presented a real-world
+nication resources and potentially additional control signaling.               dataset as part of DeepSense 6G [22]. Building upon this,
+More recently, leveraging user position information at the                     more advanced methods have been applied to real-world radar
+base station for mmWave beam selection has been explored                       data, including transformers [23] with sequential inputs and
+[9], [10]. While intuitive, relying solely on position may not                 4D point cloud data [24], as well as federated learning in
+be sufficiently accurate due to the environmental dependency                   distributed setups [25]. In a related but distinct direction,
+of optimal beams, particularly in non-line-of-sight scenarios.                 the DeepSense 6G beam prediction challenge [26] spurred
+Furthermore, obtaining sufficiently precise position informa-                  the development of multi-modal beam prediction solutions
+tion for adjusting narrow beams can be costly for outdoor                      evaluated with real-world data, employing techniques such
+users and challenging to achieve indoors. These limitations                    as long short-term memory (LSTM) [27] and transformer
+have motivated the exploration of alternative data modalities                  fusion networks [28], [29], [30], [31]. Within these multi-
+for enhanced beam management, including (i) vision [9],                        modal approaches, radar data has been incorporated using
+[11], which offers a low-cost and communication-resource-                      range-angle and range-velocity maps as features [27], [28],
+free solution, (ii) lidar [12], [13], providing high-resolution                [29], [30], [31], with architectures like ResNet [32] being
+environmental scans and (iii) radar [14], [15], [16], which                    utilized for feature extraction [29], [30], [32]. In contrast to
+can operate in different frequency bands and be acquired                       these solutions that primarily focused on multi-modal fusion,
+affordably. Radar-based sensing offers distinct advantages                     our work specifically addresses radar-centric design consid-
+over optical sensors like cameras and lidar, particularly for                  erations, including handling real-world resolution limitations
+mobile communication scenarios. Compared to vision-based                       and exploring performance across various radar model con-
+systems, radar provides direct velocity measurements via                       figurations. Therefore, we develop various machine learning
+the Doppler effect. It also ensures operational robustness in                  methods and evaluate their performances, aiming to provide a
+adverse weather and lighting conditions where cameras may                      comprehensive analysis and comparison of different machine
+fail. Furthermore, radar mitigates significant privacy concerns                learning approaches for radar-assisted beam prediction.
+by not capturing personally identifiable information, a critical
+feature for deployment in public spaces. On the other hand,                    B. Contributions
+lidar provides higher spatial resolution. Comparatively, radar                    In this paper, we present an in-depth machine learning
+is often more suitable due to its superior range, substantially                study for radar-aided mmWave beam prediction and tracking,
+lower cost, and resilience to obscurants like fog or dust,                     demonstrating their performance using a real-world dataset in
+making it ideal for applications in vehicular communications.                  a vehicular communication scenario. The main contributions
+Most importantly, radar functionality can be integrated into the               of the paper can be summarized as follows:
+communication system itself, which aligns with the emerging                      • We formulate the radar-aided beam prediction problem
+paradigm of joint sensing and communications, eliminating                           and explore various machine learning-based solutions.
+the need for separate sensing equipment.                                            Leveraging classical radar signal preprocessing to extract
+   Initial studies on radar-assisted beam management [14],                          features like range-Doppler and range-angle maps, we
+[15], [16], [20] primarily employed either (i) classical calibra-                   develop and evaluate several deep learning architectures
+tion techniques between the radar and communication systems                         tailored for these different feature representations. We
+using an external radar [14], or (ii) dual functional radar and                     also establish a baseline classical approach using object
+communication (DFRC) systems leveraging shared hardware                             detection and a lookup table for radar angle-to-beam
+[15], [16], [20]. Both of these approaches, however, can be                         mapping for comparative analysis.
+expensive and challenging to implement in practical scenarios.                   • We address the beam tracking problem by formulating it
+For instance, [15] proposed an extended Kalman filter (EKF)-                        as a sequential prediction task, where past radar mea-
+based beam tracking method for DFRC systems. Similarly, for                         surements are leveraged to predict current and future
+DFRC, a Bayesian approach for beam prediction was adopted                           beam indices. To tackle this, we propose two distinct
+in [16], and a deep learning approach for beam tracking was                         approaches: (i) a modular machine learning solution that
+presented in [20]. In contrast to these DFRC-centric works,                         combines classical radar processing techniques (includ-
+[14] explored the use of an external radar specifically for                         ing radar detection and tracking algorithms based on
+beam prediction. Despite these initial efforts, a significant                       domain knowledge, i.e., EKF) with machine learning
+limitation of the prior research [14], [15], [16], [20] is that                     classification methods providing an interpretable medium;
+their evaluations were largely confined to simulation-based                         and (ii) an end-to-end deep learning solution employing
+environments, which often fail to capture the complexities and                      various configurations of convolutional neural networks
+practical hardware imperfections and limitations inherent in                        (CNNs) or ResNet for feature extraction, coupled with
+real-world deployments.                                                             either LSTM networks or transformer architectures to
+   More recently, the literature has seen continued interest                        effectively model the temporal dependencies within the
+in radar-assisted beamforming, although a significant por-                          radar data for accurate beam tracking.
+
+
+         Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4338                                                                                              IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+                                                                                                                 TABLE I
+                                                                                                     N OTATION A DOPTED IN THE PAPER
+
+
+
+
+Fig. 1. The system model where the radar measurements at the basestation are
+leveraged to select the beam that serves the mobile user. The beam prediction
+only uses the current radar measurements, while beam tracking leverages the
+latest measurements.
+
+
+
+  • Leveraging the large-scale real-world DeepSense 6G
+     dataset [22] that comprises co-existing mmWave beam
+     training and radar measurements, we perform an exten-
+     sive comparison of our modular and end-to-end radar-
+     aided beam prediction and tracking approaches across
+     various settings in a realistic vehicular communication
+     scenario, yielding critical insights that can guide the                     where µ = BW/Tc is the slope of the linear chirp signal, with
+     development of more advanced models.                                        BW and Tc representing the bandwidth and duration of the
+   This work provides a thorough investigation into radar-aided                  chirp [33].
+beam prediction and tracking through the development and                            A single radar measurement frame comprises Mc chirp
+real-world validation of both modular and end-to-end machine                     waves that are transmitted with a waiting time of Ts between
+learning solutions. The extensive comparative analysis pre-                      each chirp. Following the transmission of the final chirp, no
+sented demonstrates the feasibility of these approaches and                      further signals are transmitted until the frame is complete.
+provides a solid foundation for future research focused on                       Denoting the frame duration as Tf , we can write the trans-
+developing more advanced and efficient sensing assisted beam                     mitted signal of the radar frame as
+management techniques in mobile networks.                                                       p MXc −1
+
+                                                                                 stx
+                                                                                  frame (t) =    Et      schirp (t − (Tc + Ts ) · c),          0 ≤ t ≤ Tf ,
+                                                                                                       c=0
+                         II. S YSTEM M ODEL                                                                                                     (2)
+   The considered system in this paper consists of a base                        where Et is the transmission power gain. The given transmitted
+station and a mobile user. The base station employs two main                     signal is scattered/reflected from the objects in the environment
+components: (i) A mmWave communication terminal equipped                         and received back at the radar.
+with a phased array that is used to communicate with the                            At the receiver, the signal obtained from an antenna is
+mobile user and (ii) an FMCW radar that is leveraged to                          passed through a quadrature mixer, which combines the
+aid the selection of the mmWave communication beam. The                          transmitted and received signals, resulting in in-phase and
+system model is illustrated in Fig. 1. In the following two                      quadrature samples. Subsequently, a low-pass filter is applied
+subsections, we briefly describe the system and signal models                    to the mixed signals. The resulting signal, known as the
+of the communication and radar components. For ease of                           intermediate frequency (IF) signal, reflects the frequency and
+exposition, we summarize the adopted notation in Table I.                        phase difference between the transmit and receive signals. If
+                                                                                 a single object is present in the environment, the received IF
+                                                                                 signal of a single chirp can be written as [34]
+A. Radar Model                                                                                    p                  h              µ i
+                                                                                     srx
+                                                                                      chirp (t) =   Et Er exp j2π µτ t + fc τ − τ 2 ,           (3)
+   In our system, the base station employs an FMCW radar to                                                                           2
+obtain sensing observations (perception) of the communication                    where Er is the reflection/scattering gain of the object, depen-
+environment. This radar achieves its objective by transmitting                   dent on the radar cross section (RCS) and the path-loss;
+linear chirp signals and processing the received signals that                    τ = 2d/c is the round-trip delay of the reflected signal through
+are scattered or reflected from objects in the environment.                      the object, with d denoting the distance between the object and
+More formally, the FMCW radar transmits a linear chirp signal                    the radar, and c representing the speed of light.
+with an initial frequency of fc that ramps linearly over time,                      The received IF signal, srx   chirp (t), is then sampled at the
+reaching a frequency of fc + µt at time t. This transmitted                      ADC sampling rate, fs , producing Mr samples per chirp. The
+signal can be expressed as                                                       ADC samples from each frame are subsequently collected for
+                 (  h            µ 2 i                                         processing. For an FMCW radar with Ma receive antennas,
+                  sin 2π  f c t +   t     if 0 ≤ t ≤ Tc                          each employing the described RF receive chain, the resulting
+    stx
+     chirp (t) =                  2                        (1)
+                  0                       otherwise,                             measurements (raw-data) of one frame can be denoted by
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                       4339
+
+
+
+                                                                                   X ∈ CMa ×Mr ×Mc , we focus on extracting three fundamen-
+                                                                                   tal features: range, angle, and Doppler velocity. Based on
+                                                                                   these, we propose three distinct preprocessing approaches,
+                                                                                   as illustrated in Fig. 3, each leveraging a specific subset of
+                                                                                   these quantities. To mathematically define these approaches,
+                                                                                   we denote the 2D and 3D Fourier transforms as F2D(.) and
+                                                                                   F3D (.), respectively. The following text details the specific
+Fig. 2. The figure illustrates the proposed approach: (i) The radar observations   preprocessing methods used in this paper.
+are preprocessed to extract the useful features. (ii) These features are then
+fed to the machine learning model. The model returns the prediction of
+the beamforming vector that should be used at the basestation for seamless         A. Range-Angle Maps
+communication performance.
+                                                                                      The first approach aims at utilizing the range and angle
+                                                                                   information. For this purpose, first, with an FFT in the
+X ∈ CMa ×Mr ×Mc . Further information on the utilized FMCW                         direction of the time samples, referred to as the Range FFT,
+radar model and hardware architecture can be found in [34]                         we obtain the chirp signal in the frequency domain. In this
+and [35]. The following subsection describes the communica-                        domain, the chirp signals are shifted proportionally to the
+tion model.                                                                        round-trip travel duration of the signal, providing the range
+                                                                                   information. After that, a clutter removal operation can be
+B. Communication Model                                                             applied to obtain cleaner images by a mean removal over the
+                                                                                   chirp samples. Then, with an another FFT in the direction of
+   The base station in our system is equipped a mmWave                             the receiver antenna samples, referred to as the Angle FFT,
+transceiver featuring Mac antennas to communicate with a                           the angular information can be obtained. FFTs of larger sizes
+single-antenna mobile user. Utilizing a geometric channel                          can be applied with zero padding to over-sample the angles.
+model with P propagation paths, the channel between the user                       Let us denote the size of the range and angle FFTs by Nr
+and the base station can be expressed as [36]                                      and Na , respectively. Finally, the resulting range and angle
+                                P
+                                X                                                  information is combined across all chirp samples to construct
+                         h=           αp a(φp , θp ),                       (4)    the final range-angle map. In a simplified way, the described
+                                p=1                                                operation can be mathematically written as:
+where αp denotes the complex gain and φp , θp represent                                                                    Mc
+                                                                                                                           X
+transmit azimuth and elevation angles of the p-th path at the                                    HRA = ΨP
+                                                                                                        RA (X) =                 |F2D (X:,:,c )|.      (7)
+base station. In the downlink, if the base station transmits                                                               c=1
+the data symbol sd to the user via the beamforming vector
+        c
+f ∈ CMa , then the received signal at the user can be written
+as                                                                                 B. Range-Doppler Maps
+                        p
+                    y = Ec hH f sd + n,                   (5)                         The second approach aims at utilizing the range and Doppler
+                                                                                   information. To construct the range-Doppler maps from the
+where n ∼ CN (0, σ 2 ) represents the additive white Gaussian
+                                                                                   radar measurements, two FFTs through the time samples and
+noise and Ec is the transmission power gain of the base station.
+                                                                                   chirp samples are applied. Similarly to the previous approach,
+The beamforming vector f is assumed to be selected from a
+                                                                                   first, the Range FFT of size Nr is utilized. Differently, the
+pre-defined codebook F of B beams, denoted as {fb } [37],
+                                                                                   second FFT of size Nc , referred to as the Doppler FFT,
+[38]. Based on this model, the index of the optimal beam, b? ,
+                                                                                   is applied through the chirp samples. The phase shift over
+is the result of the beamforming gain maximization problem
+                                                                                   consecutive chirp samples, primarily caused by the Doppler
+given as
+                                                                                   effect, is essentially revealed by the Doppler FFT. Finally, the
+                b? = argmax |hH fb |2         s.t.      fb ∈ F .            (6)    range-Doppler information from the different receiver antenna
+                           b                                                       samples is combined to obtain the final range-Doppler map.
+The optimal solution to this problem can be obtained by an                         This operation can be written as:
+exhaustive search of the possible beamforming vectors within                                                               Ma
+the codebook.
+                                                                                                                           X
+                                                                                                 HRD = ΨP
+                                                                                                        RV (X) =                 |F2D (Xa,:,: )|.      (8)
+                                                                                                                           a=1
+                    III. R ADAR P REPROCESSING
+   Conventional radar signal processing techniques can extract
+valuable information from radar measurements, such as                              C. Radar Cube
+the range, angle, and Doppler velocity of objects in the                             The previous approaches combine the angle or Doppler
+environment. As will be shown in subsequent sections,                              dimensions, reducing the information to a 2D map. In contrast,
+this information is crucial for developing efficient radar-                        without dimensionality reduction, the range, Doppler, and
+aided beam management solutions. To this end, this sec-                            angle FFTs are applied to obtain the radar cube. The resulting
+tion presents the key radar processing approaches adopted                          radar cube contains all the information regarding the range,
+throughout the paper. Starting with the radar measurement                          Doppler, and angle of the targets. It can be considered as
+
+            Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4340                                                                                                IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+
+Fig. 3. The figure illustrates the radar processing procedures for the three proposed approaches. The results of these processing procedures, HRC , HRA , HRD
+are then given to the neural networks for the beam prediction. Although the output sizes of the different preprocessing approaches vary, they are fed into the
+same underlying network architecture with appropriately adjusted layer dimensions.
+
+
+
+                              TABLE II                                             then be denoted as Xl . Consequently, we add this subscript
+       C OMPLEXITY AND M EMORY R EQUIREMENTS OF P REPROCESSING                     l to the beamforming index used in the l-th frame, to be bl ,
+                                                                                   and the corresponding beamforming vector becomes fbl . If a
+                                                                                   single user exists in the line-of-sight (LOS) of the base station,
+                                                                                   then the radar measurements, Xl , could potentially include
+                                                                                   useful information about its position/orientation with respect
+                                                                                   to the base station. This position/orientation information could
+                                                                                   be leveraged to guide the selection of the optimal beam, b?l .
+the stack of range-angle maps of each Doppler value. The                           To formulate that, we define the mapping function ΨΘ to
+operation can be mathematically described as                                       capture the mapping from the radar observations to the optimal
+                    HRC = ΨP
+                           RC (X) = |F3D (X)|.                             (9)     beamforming index, given by
+
+   We note that the described radar processing approaches                                                       ΨΘ (Xl ) = b?l ,                        (10)
+involve different preprocessing complexities and result in
+varying input sizes. In particular, while the radar cube retains                   Our objective then is to design the mapping function ΨΘ to
+the most detailed information and requires a 3D Fast Fourier                       map the radar measurements to the optimal beam index b? .
+Transform (FFT), it presents the challenge of high dimension-                      Towards this objective, we investigate the possible designs of
+ality. Conversely, the range-angle and range-Doppler images                        the mapping function and optimize the set of parameters Θ.
+necessitate only 2D FFTs and yield smaller input dimensions.                       Mathematically, we can express this objective by the following
+Table II presents a comparison of the computational complex-                       optimization problem, which aims to maximize the accuracy
+ity involved in generating these different maps, along with                        of the optimal beam prediction.
+their resulting output dimensionality. Generally, the complex-                                                                L
+ity of a k-dimensional FFT can be written as O(k log k), which                                                            1X
+                                                                                               Ψ?Θ? = arg max ΨΘ             1{b∗l =ΨΘ (Xl )} ,         (11)
+is applied through each dimension. Consequently, a larger                                                                 L
+                                                                                                                             l=1
+complexity is observed with larger FFT sizes and a greater
+number of FFT operations.                                                          where 1E is the indicator function of the event E, i.e., 1E = 1
+                                                                                   if E occurs, and 1E = 0 otherwise.
+        IV. R ADAR A IDED B EAM P REDICTION : P ROBLEM
+                        F ORMULATION                                               B. Machine Learning Task: Radar-Aided Beam Prediction
+  In this section, we formally define the radar-aided beam
+                                                                                      We define the machine learning task as follows: Given the
+prediction problem building upon the system model described
+                                                                                   l-th radar observation matrix (raw data) Xl , the objective is to
+in Section II. Following this, we frame the problem as a
+                                                                                   design a machine learning model that returns the index of the
+machine learning task to leverage data-driven solutions.
+                                                                                   optimal beam. In other words, the machine learning model
+                                                                                   aims to return the index of the beam from the pre-defined
+A. Problem Definition                                                              beamforming codebook that would provide the most gain. This
+   In this paper, we seek to leverage the radar measurements                       can be extended to predicting the ordered set of the top-K
+X in determining the optimal communication beamforming                             most likely beam indices. Mathematically, for an observation
+vector fb? (out of the pre-defined codebook F ). To track the                      Xl , the beam prediction task returns the ordered set of the
+temporal aspect, let us introduce the subscript l to indicate the                  indices of the top-K most likely beams b̂?l = {b̂?l,1 , . . . , b̂?l,K }
+l-th radar frame (which consists of Mc chirps as described in                      from a codebook of B vectors, where b?l,k represents the k-th
+Section II). The radar measurements based on this frame will                       most likely beam. This beam prediction task can be framed
+
+             Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                     4341
+
+
+
+as a multi-class classification problem, where our goal is to                   with the maximum value. Mathematically, we determine the
+minimize the loss function over a dataset of L samples:                         estimated angle bin of the target object, õa , by
+                                L                                                                                               Nr
+                            1 X  ? ?                                                                                          X
+                      min      L b̂l , bl ,                            (12)                õa = arg max a ∈ [N a , N a ]              [HRA ]a,r .   (14)
+                            L                                                                                                  r=N r
+                               l=1
+
+where L(., .) denotes the loss function. To evaluate the beam                   With the angle bin of the object determined, it can now be
+prediction accuracy, we adopt the top-K metric, which is                        mapped to the beams.
+defined as                                                                        3) Lookup Table Based Beam Mapping: For any sample l,
+                                                                                the angle bin of the object is determined by õal and the optimal
+                                         L   K
+                                     1 XX                                       beam takes the value b?l ∈ {1, . . . , B}. To map the angle bin
+           Top-K Accuracy =               1{b̂? =b? } .                (13)
+                                     L        l,k l                             of the object to the beams, we design a lookup table where
+                                       l=1 k=1
+                                                                                each angle bin is matched with the most likely beam index.
+Building upon this formulation of the beam prediction prob-                     Specifically, for a given angle bin o, our table contains the
+lem, we proceed to develop two distinct approaches, which                       conditional probability of the optimal beam index given the
+are presented in the following section.                                         object angle estimate, i.e.,
+                                                                                                     b̂?l = arg max p(b|õal = o).                   (15)
+    V. R ADAR A IDED B EAM P REDICTION : S OLUTIONS                                                         b∈{1,...,B}
+
+  In this section, we propose two solutions for the beam                        Hence, for each o ∈ [N a , N a ], we obtain the optimal beam via
+prediction problem: (i) A classical solution relying on the                     (15), to construct our lookup table. The conditional probabili-
+detection of the object angle based on the range-angle map and                  ties in the equation can be estimated over the training dataset
+mapping the angle of the object to the beam via a lookup table,                 of L elements by
+and (ii) a deep learning solution that utilizes the generated                                                     PL
+                                                                                                                    l=1 1{b =b,õl =o}
+                                                                                                                           ?     a
+                                                                                                      a
+radar feature maps to predict the beams.                                                    p(b = b|õl = o) = PL l                    .    (16)
+                                                                                                                      l=1 1{õl =o}
+                                                                                                                              a
+
+
+                                                                                This solution essentially maps the angle bin of the object in
+A. Conventional Signal Processing Solution
+                                                                                the radar sample l, õal , to the beam that appears most with that
+   As a classical solution, we consider an object detection                     angle bin within the training dataset. The complexity of the
+method to determine the vehicle position in the range-angle                     lookup table is O(Na ), which allows a low-complexity beam
+map and then map it to the communication beam. For this                         selection mechanism that can be trained with a comparably
+purpose, we first detect the object’s position by selecting the                 low number of samples. Next, we present our deep learning
+maximum reflection amplitude in the range-angle map and                         solutions for the beam prediction problem.
+then use a lookup table to determine the most likely beam
+corresponding to the object’s angle. We present the details of                  B. End-to-End Deep Learning Solution
+these steps in the following.                                                      In this subsection, we present our deep learning-based radar-
+   1) Area of Interest: Different elements in the real-world                    aided beam prediction approach. Our solution integrates radar
+environments may degrade the detection performance, such                        preprocessing and deep neural networks. This aims to simplify
+as the pedestrians in the field of view. To mitigate this, we                   the learning task and facilitate efficient training with practical
+apply an area of interest to focus the object detection. This                   dataset sizes. To formalize our approach, we first decompose
+area of interest defines the range and angle boundaries that are                the radar-to-beam mapping function into three components:
+likely to contain the target object, and can be determined based                (i) The preprocessing function ΨP (.), (ii) the neural network
+on prior knowledge or analysis of the scenario. Specifically,                   function of the parameters Θ, ΨN   Θ (.), and (iii) the evaluation
+the range bins in [N r , N r ] and the angle bins in [N a , N a ]               function ΨE (.). Then, we can write the radar-to-beam mapping
+are adopted for the detection of the objects. We note that                      function as
+the lower and upper bounding variables of the angle and
+range are defined as N a , N a ∈ {1, . . . , Na } and N r , N r ∈                                   ΨΘ (X) = ΨE (ΨN   P
+                                                                                                                  Θ (Ψ (X))).                        (17)
+{1, . . . , Nr }. Next, utilizing the defined area of interest, we              With the decomposition, we can define our solution in terms
+detect the target.                                                              of preprocessing, neural networks, and evaluation functions. In
+   2) Object Detection: In the literature, objects are usually                  the following, we present our approach via the subsections of
+detected with a constant false alarm rate (CFAR) algorithm.                     each function. First, we describe the proposed preprocessing
+However, CFAR typically identifies multiple peaks (detec-                       approach.
+tion points) in the range-angle dimensions. In our work,                           1) Preprocessing: As the preprocessing, we separately con-
+since we consider a single-vehicle scenario, the detection                      sider all three alternatives presented in Section III. Therefore,
+of multiple points and their association with the transmitter                   the preprocessing part of the equation is given by any of the
+are not required. Thus, simplifying the approach, we only                       defined radar processing approaches in (7)-(9), e.g., for the
+detect a single point with the largest amplitude in the angle                   radar cube, we have ΨP (X) = ΨP      RC (X) = HRC . Next, we
+dimensions. To elaborate, we sum the amplitude in each range                    present the deep neural networks adopted for each modality
+bin corresponding to an angle bin and then find the angle bin                   of the data.
+
+          Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4342                                                                                              IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+                                TABLE III                                        vector n are defined by nb = 1 if b = b? and 0 otherwise.
+D EEP N EURAL N ETWORK A RCHITECTURES FOR D IFFERENT I NPUT T YPES               Using the defined loss function, the neural network can be
+                                                                                 trained with back-propagation through the layers. We note that
+                                                                                 by the construction of proposed neural networks, the DNN
+                                                                                 models return the soft information, n̂ ∈ RB , which needs to
+                                                                                 be converted to the beam indices.
+                                                                                    4) Evaluation: To evaluate the output of the neural network
+                                                                                 in terms of the accuracy-based objective function in (11),
+                                                                                 we need to select a single beam from the soft output of the
+                                                                                 neural network. For this purpose, the maximum of the neural
+                                                                                 network output can be selected as the prediction of the optimal
+                                                                                 beamforming vector. This can be mathematically provided
+                                                                                 by setting ΨE (.) = arg max(.), completing our solution. In
+                                                                                 the following section, we describe our dataset adopted in the
+   2) Neural Network Modeling: In our model, to maintain a                       training and evaluation of the solutions.
+low complexity, we utilize a relatively simple deep learning
+model consisting of convolutional and fully-connected (FC)
+                                                                                        VI. R ADAR A IDED B EAM T RACKING : P ROBLEM
+layers. Specifically, the deep neural networks (DNNs) com-
+                                                                                                       F ORMULATION
+prise 8 total layers. The first five layers are the convolutional
+layers with the rectified linear unit (ReLU) activation func-                       The beam prediction problem defined in Section IV aims
+tions. In addition, the average pooling is applied after the                     to utilize only the most recent measurement to predict the
+activation of the convolutional layers to decrease the size of                   immediate beam. However, it does not take advantage of
+the data. Finally, the output of the fifth convolutional layer is                previous measurements and does not attempt to predict future
+connected to a set of three FC layers, providing N outputs.                      beams. In this section, we extend the beam prediction problem
+Each entry of the output indicates a beam.                                       to track objects over time and predict their beams in future
+   As the proposed inputs of the neural networks are of differ-                  time slots, which we term beam tracking. This extension can
+ent sizes and dimensions, the same network cannot be applied                     lead to more accurate beam management for two primary
+to all types of inputs. Therefore, for different modalities of                   reasons: (i) exploiting the temporal correlation between con-
+the radar data, the input, output, and kernel sizes of the                       secutive measurements can make detection approaches more
+DNN layers are adjusted to keep the network size reasonable                      robust to noise, thereby improving prediction accuracy; and
+and similar while providing comparably good performance.                         (ii) considering sequences of frames allows the system to infer
+Specifically, we adjust the networks for our dataset, which                      the object’s velocity (relative to the global coordinates), which
+will be described in Section VIII. In this dataset, the system                   can be leveraged for more accurate prediction of future beams.
+parameters are given by Mr = Nr = 256, Mc = Nc = 128,                               With this motivation, we extend our beam prediction
+Ma = 4, Na ∈ {4, 64} and B = 64. The designed DNN                                framework to consider a sequence of current and previous
+architectures are summarized in Table III.1                                      radar measurements and to predict not just current but also
+   3) Neural Network Objective: To train the neural networks                     future beams. Mathematically, we define the beam tracking
+with the aim of finding the optimal parameters Θ? , we                           problem as the mapping from the current and previous mea-
+can write the following optimization problem that aims at                        surements to the current or future beams. We use X l =
+minimizing the loss between the output of the network and                        {Xl−To +1 , . . . , Xl−1 , Xl } to denote the available set of radar
+the optimal beam values, b?l ∈ {1, . . . , B}:                                   measurements at time l through an observation interval of
+                                                                                 To ∈ Z+ samples.
+                        L
+            ?         1X                                                            To generalize the time of the predicted beam, we define
+                          L ΨN  P
+                                       ?
+          Θ = arg min        Θ Ψ (Xl ) , bl ,                           (18)
+                 Θ    L                                                          the future prediction window Tp ∈ Z samples, which captures
+                                l=1
+                                                                                 the time difference between the current beam and the to be
+where L(., .) denotes the loss function, which should be                         predicted (future) beam. We define a new mapping function,
+selected based on the problem type. As our problem is a multi-                   by generalizing (10) to map the latest To radar observations
+class classification problem, we utilize the cross-entropy loss                  to the optimal beam index at time t + Tp by
+given by
+                                B                                                                           ΦΘ (X l ) = b?l+Tp .                      (20)
+                              1 X
+                 L(n̂, n) = −       nb log(n̂b ),          (19)
+                              B                                                  We note that To = 1 and Tp = 0 correspond to our beam
+                                      b=1
+                                                                                 prediction function and problem formulation in Section IV.
+where n = [n1 , . . . , nB ] is the one-hot encoded vector of                    Now, we revisit the problem definition for the beam tracking.
+the optimal beam b?l and n̂ = ΨN         P
+                                     Θ (Ψ (Xl )) is the output                   Similar to the beam prediction, our objective is to design or
+of the neural network. The elements of the one-hot encoded                       learn the generalized mapping function ΦΘ to be able to map
+  1 The additional N = 4 point angle FFT is only applied for the range-
+                                                                                 the set of latest To radar measurements to the optimal beam
+                     a
+angle maps. For the radar cube, only Na = 4 point angle FFT is applied to        index b? ∈ {1, . . . , B} at time l + Tp . For this objective,
+keep the input size of the different data modalities reasonably similar.         we explore the designs of the mapping function and learn
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                     4343
+
+
+
+the set of parameters Θ. Mathematically, we can express this                    amplitude in that specific angle slice. It can mathematically
+objective by                                                                    be written as
+
+                      1X
+                          L                                                                           õr = arg max [HRA ]õa ,r .                   (22)
+  Φ?Θ? = arg max         1{b?l+T =ΦΘ ({Xl−To +1 ,...,Xl })} . (21)                                           r∈[N r ,N r ]
+              ΦΘ      L         p
+                         l=1
+                                                                                With the range and angle of the target bins determined, they
+With this objective, next, we extend our solutions for the beam                 can be converted to the corresponding angle and range values,
+prediction problem to address the beam tracking problem.                        oa and or , based on the FFT sizeand the radar parameters.
+                                                                                                               a
+                                                                                Specifically, oa = arcsin 2õ                r    r
+                                                                                                             Na − 1 and o = õ dr with dr =
+                                                                                  c
+    VII. R ADAR A IDED B EAM T RACKING : P ROPOSED                              2BW being the range resolution of the radar.
+                     F RAMEWORK                                                    2) Tracking: The singular radar observations can be noisy
+                                                                                and include inaccuracies, making their direct use for beam
+   Building upon our beam prediction solutions given in                         prediction suboptimal. Therefore, tracking the object’s state
+Section V, we propose two new approaches for the beam                           over time using an algorithm like the EKF is crucial for
+tracking (future beam prediction) framework: (i) A domain-                      producing more accurate and robust estimations. While other
+knowledge based modular approach that combines (a) object                       methods, such as LSTM [39] and various time-series neural
+detection (adopting the approach in Section V), (b) tracking                    networks, could also be employed for this purpose, in this
+(e.g., EKF), (c) classification to identify the beam index from                 paper, we rely on the EKF. The EKF generates a robust
+the tracked state (SVM and other standard classifiers). The                     estimation of the unknown states (position and velocity in our
+main advantage of the modular solution is that the different                    work) based on a sequence of noisy observations, which in our
+parts of the solution result in meaningful outputs, making                      case are the angle and range of the target object extracted from
+it amenable to using different approaches in the classical                      the radar measurements. For an EKF to function, two models
+radar signal processing and other domain-specific algorithms.                   are required: the state-transition model and the observation
+Further, it allows debugging separate parts. As an alternative,                 model.
+we develop (ii) an end-to-end deep learning model comprised                        For the state transition model, we adopt the constant velocity
+of the following key modules: (a) a feature extraction module                   model [40], which fits well with our system model that
+to learn relevant representations from the radar data (e.g., CNN                primarily considers straight vehicle movement within a lane.
+or ResNet architectures), (b) a temporal modeling module to                     In this constant velocity model, the object’s state is defined by
+capture the sequential dependencies in the extracted features                   its Cartesian position and velocity. Mathematically, we define
+over time (e.g., using LSTM or transformer architectures), and                  the state of the object by
+(c) a prediction module to output the index of the optimal                                                                 v 
+                                                                                                  sl = oxl    oyl   ovl x ol y ,
+                                                                                                        
+beam at the current or future time step (e.g., simple DNN).                                                                                  (23)
+                                                                                                                                                      v
+The details of these solutions are presented in the following                   where oxl , oyl are the object’s x and y coordinates, and ovl x , ol y
+subsections.                                                                    are its velocities along the x and y axes. In this constant
+                                                                                velocity model, the object’s position is updated over a time
+                                                                                slot of duration dt , based on its velocity in each axis, while
+A. Domain-Knowledge Based Modular Learning Solution
+                                                                                the velocity itself remains constant. Mathematically, the state
+   First, we develop a modular radar-aided beam tracking                        update model is written as
+approach leveraging conventional radar signal processing and
+machine learning. The core of this solution lies in tracking                                               sl+1 = Asl + wl ,                         (24)
+the target’s state over time using an EKF, which then informs                   where A is the state update matrix given by
+the prediction of future communication beams. The overall                                                               
+framework integrates: (i) an object detection step (based on                                            1 0 dt         0
+                                                                                                      0 1       0    dt 
+the approach from our classical beam prediction solution in                                      A=                     ,                          (25)
+                                                                                                      0 0       1     0
+Section V) to obtain initial estimates of the target’s attributes
+(range and angle), (ii) a tracking step where an EKF is adopted                                         0 0      0     1
+to track these estimated attributes across a sequence of radar                  and wl is the process noise with the covariance matrix Ql .
+measurements and estimate the target’s state (position and                         For the observation model, we consider the range and angles
+velocity), and (iii) a beam classification step, where a support                obtained previously described object detection methodology.
+vector machine (SVM) or other classical machine learning                        The measurement at step l can be defined by zl = orl oal +
+                                                                                                                                           
+classifiers are utilized to map the tracked state to the optimal                vl , where vl is observation noise with the covariance matrix
+communication beam index. In the following text, we present                     Rl . Then, the transformation of the states to the observations
+the various stages of this modular solution in more detail.                     (angle and range) is given by
+   1) Object Detection: For the detection of the object, we
+                                                                                                    ox
+                                                                                                                    q
+adopt the same approach proposed in Section V-A. In particu-                          oal = arctan ly and orl = (oxl )2 + (oyl )2 .        (26)
+lar, we first determine the angle bin of the target within the area                                 ol
+of interest by using (14). Then, given this angle bin, õal , we                As these transformation equations are non-linear, we adopt
+estimate the range bin of the target by finding the maximum                     the EKF utilizing the Taylor series approximation of the
+
+          Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4344                                                                                            IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+                              TABLE IV                                         this purpose, we adopt a neural network that combines a
+          E XTENDED K ALMAN F ILTER U PDATE E QUATIONS                         feature extraction module (using either a CNN or a ResNet
+                                                                               architecture) with a temporal modeling module (employing
+                                                                               either an LSTM or a transformer). Combinations of these
+                                                                               architectures have been successfully utilized in more general
+                                                                               learning and radar problems [44], [45], making them well-
+                                                                               suited solutions for our task. In our approach, the feature
+                                                                               extraction module aims to learn essential spatial features from
+                                                                               each radar measurement in the sequence, while the temporal
+                                                                               modeling module captures the evolution of these features over
+                                                                               time. Finally, the output of the temporal modeling module is
+observation equations. Specifically, the Jacobian matrix of the                passed through a prediction module, consisting of a set of
+observation function is given by:                                              linear layers (or a simple DNN), to output the predicted beam
+                                                                               index.
+                                oy
+                    x                         
+                       ol
+                       o r      o
+                                  l
+                                  r      0 0                                      We highlight that, unlike the modular approach where
+             Dl =  oyl           l
+                                  ox
+                                               .          (27)
+                        r
+                         l
+                           2  −    r
+                                    l
+                                      2  0   0                                 intermediate outputs like the tracked state have a clear physical
+                     (o )       (o )
+                          l            l
+                                                                               meaning and where established algorithms and knowledge
+With the described state transition and observation models,                    from the literature can be directly incorporated into each
+the update equations of the EKF are applied as described in                    component, the end-to-end solution, while composed of mod-
+Table IV for the estimation of the states.                                     ules with similar underlying design principles, is distinguished
+   3) Beam Classification: Following the tracking module,                      by the tasks they perform and often lacks the same level
+our approach employs a classifier to map the tracked radar                     of inherent interpretability in its intermediate representations,
+state (i.e., position and velocity for the proposed EKF) to                    directly outputting the beam index. We detail our approach
+the communication beam index. For this purpose, a variety                      further in the following sections.
+of classifiers can be utilized. In this work, we rely on a SVM                    1) Feature Extraction: As the first step of our deep learning
+for beam prediction, aiming to map the estimated state to the                  solution for beam tracking, we aim to extract the essential
+corresponding beam indices. To ensure the effectiveness of                     features from the radar maps. Feature extraction is beneficial
+this choice, we will verify the performance of the SVM by                      because (i) the high-dimensional input data contains informa-
+comparing it with other classification models in Section IX-B.                 tion that is irrelevant for beam prediction, and (ii) tracking
+The selection of the SVM is motivated by its ability to                        a lower-dimensional representation of the data reduces the
+effectively define separating hyperplanes, which aligns well                   complexity for the subsequent temporal module. Given that
+with the concept of distinct regions for each beam based                       our primary objective in beam tracking is to follow the vehicle
+on range and velocity, and its robustness as a data-driven                     and its corresponding beams over time, other elements present
+extension to simpler models.                                                   in the radar maps are largely extraneous. Therefore, reducing
+   4) Discussion on the Modular Solution: While we consider                    the dimensionality through feature extraction can improve
+a single target scenario and developed the modular approach                    the efficiency of temporal tracking without significant loss
+based on this, discussing the extension to multiple objects is                 of relevant information. For feature extraction, we explore
+also important. In such a case, user identification to match the               two distinct architectures: (i) a CNN-based feature extractor
+radar detected target to the communication user (e.g., [41],                   derived from our beam prediction solution, and (ii) a ResNet
+[42]), more advanced detection mechanisms, such as CFAR                        architecture modified for the radar data [32], a well-established
+with DBScan as in [39] or transfer learning with object detec-                 model known for its strong feature extraction capabilities in
+tion neural networks like RodNet [43], which demonstrates                      various domains, including multi-modal processing [30].
+state-of-the-art performance in radar-based object detection,                     CNN: For feature extraction, we adapt the deep neural
+and track association would be required. Taking advantage                      network architectures initially proposed for beam prediction
+of the modularity, LSTM networks [39] and other time-series                    in Section V-B (as detailed in Table III). These networks were
+models could be utilized to replace the separate tracking and                  originally designed to output a B-dimensional vector for beam
+beam classification steps, which currently employs an EKF and                  classification. However, for effective temporal tracking using
+SVM, potentially offering a more data-centric approach for                     a subsequent module like an LSTM, a richer feature repre-
+learning the mapping directly from tracked features to beams.                  sentation is often more beneficial. To this end, we truncate
+                                                                               the beam prediction DNNs by removing their final two fully
+                                                                               connected layers. The output from the preceding convolutional
+B. End-to-End Deep Learning
+                                                                               and pooling layers is then used as the feature vector, which
+   In this subsection, we propose an end-to-end deep learning                  is subsequently fed into the temporal modeling module. We
+architecture and explore various solution configurations for                   note that while the original CNN-based module reduces the
+the beam tracking problem. Different from the beam predic-                     angular dimension (e.g., to 8 from 64 for range-angle maps in
+tion task, the neural network needs to utilize a sequence of                   some configurations), the resulting feature vector still retains
+measurements rather than a single measurement and lever-                       information beyond a simple antenna dimension interpolation
+age the temporal dependencies between these samples. For                       through FFT, allowing the network to learn complex spatial
+
+         Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                    4345
+
+
+
+patterns relevant to beam prediction. We further consider                      input corresponding to a specific time step (e.g., the feature
+the parameters of this CNN module as hyperparameters and                       vector from a radar frame at a particular time) and the hidden
+apply an extensive search to optimize them, with the results                   state from the previous cell, and it produces an output and an
+presented in Section IX.                                                       updated hidden state. The first cell in the sequence receives
+   ResNet: The ResNet [32] architecture, particularly                          only the input for the initial time step. A key characteristic
+ResNet18, is known for its effectiveness in deep feature                       of LSTMs is their ability to learn long-range dependencies
+extraction due to its residual connections and has been                        through internal mechanisms like gates that control the flow
+widely adopted in various applications, including multi-                       of information. For our beam tracking task, the output from
+modal processing [29]. For comparison with our CNN-based                       the final LSTM cell in the sequence, which has processed
+approach and to leverage the representational power of                         information from all preceding time steps, is used as the
+ResNet, we also employ a modified ResNet18 architecture.                       temporally encoded representation for predicting the current
+A standard ResNet18 typically takes 3-channel image inputs                     or future beam index.
+and consists of 4 blocks containing [2, 2, 2, 2] residual                         Transformer Networks: For the temporal modeling aspect
+units. These blocks involve convolutional layers (mostly                       of our end-to-end deep learning solution, we also utilize
+3 × 3 kernels) with an increasing number of output channels                    a transformer-based architecture. This allows the model to
+(e.g., 64, 128, 256, 512 after the initial layer). The first                   effectively capture both short-range and long-range temporal
+convolutional layer of each block (after the initial one) often                dependencies within the sequence of radar measurements. Our
+uses a stride of 2, leading to a reduction in the spatial                      transformer-based classifier incorporates a positional encoding
+dimensions. It concludes with global average pooling and                       module, which adds information about the position of each
+fully connected layers for classification. To adapt ResNet18                   radar frame in the sequence, crucial for the transformer to
+for our radar data, we make the following modifications:                       understand the temporal order. The core of the temporal mod-
+(i) The initial convolutional layer is adjusted to accept n                    eling is the transformer encoder, built using multiple layers
+input channels (e.g., 1 for range-angle maps, 4 for radar                      of self-attention mechanisms. Each encoder layer consists of
+cube, as indicated in Table III). (ii) The final fully connected               multi-head self-attention, followed by layer normalization and
+layer used for classification is removed, and global average                   a feed-forward network with GELU activation. The number
+pooling is disabled to retain spatial information in the feature               of attention heads and the number of encoder layers are key
+maps. For instance, when a range-angle map of size (1, 256,                    hyperparameters of our model. Before being fed into the
+64) is fed into our modified ResNet18, the output feature                      transformer encoder, the features extracted from each radar
+map after the last residual block (before the pooling and                      frame are projected to a higher-dimensional embedding space
+FC layer removal) would typically have (512, 16, 4) due                        using a feature projection linear layer. After processing the
+to the strides in the convolutional layers, retaining spatial                  sequence, the output from the encoder is aggregated by taking
+information in both range and (reduced) angle dimensions.                      the mean across the temporal dimension with global average
+This allows the subsequent temporal module to learn from a                     pooling. Our model integrates the feature extraction module
+more sophisticated set of features extracted by the ResNet                     with this transformer-based classifier, enabling an end-to-end
+architecture.                                                                  learning process where the model learns to extract relevant
+   2) Temporal Module: Following the feature extraction                        spatial-temporal features directly from the sequence of radar
+stage, the next crucial component of our end-to-end deep learn-                data and predict the optimal communication beam.
+ing architecture for beam tracking is the temporal module. The                    3) Beam classification: Following feature extraction and
+beam tracking problem inherently involves understanding the                    temporal modeling, the resulting feature representation is
+evolution of the target’s state and the corresponding optimal                  passed through a prediction module to obtain the final beam
+beams over time. Therefore, this module is responsible for                     index. This module comprises two linear layers: the first
+capturing the temporal dependencies present in the sequence                    reduces the feature dimension to (2*64 available beams),
+of feature vectors extracted from the radar measurements. By                   and the second maps it to the number of available beams
+learning these temporal patterns, the model can effectively                    (64). As in our beam prediction solution (Section V-B), the
+predict the current and future beam indices based on the                       argmax function is then applied to the output to determine the
+history of radar observations. In this work, we explore two                    predicted optimal beam.
+different types of neural network architectures for our temporal                  4) Training: The training procedure is the same as the deep
+module: LSTM and transformer networks, which are detailed                      learning solution for the beam prediction problem. We note
+in the following sub-subsections.                                              that the whole network architecture is trained jointly with the
+   LSTM networks: The LSTM architecture is a well-                             same cross-entropy objective function, as in Section V-B, with
+established and effective solution for extracting dependencies                 the change of the aimed beam index belonging to the time
+among different samples in time or frequency, enhancing the                    l + Tp and input being the set of radar maps.
+performance of neural networks for sequential data [27], [46].
+In the beam tracking problem, where the goal is to follow                                         VIII. R EAL -W ORLD DATASET
+the target vehicle (and its corresponding beams) over time,                      To accurately evaluate the performance of the pro-
+the LSTM’s ability to model temporal dynamics makes it a                       posed machine learning-based radar-aided beam prediction
+natural and desirable choice. An LSTM network consists of a                    approaches in a realistic environment, we built a real-world
+sequence of interconnected LSTM cells. Each cell receives the                  dataset with radar and wireless measurements. In this section,
+
+         Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4346                                                                                              IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+
+Fig. 4. The figure illustrates the data collection setup, which consists of a base station unit and a mobile unit (vehicle). The base station is equipped with a
+mmWave FMCW radar and a mmWave receiver with a 16-element antenna array. The vehicle is equipped with an omni-directional mmWave transmitter.
+
+
+
+
+Fig. 5. A sample from the dataset is shown with the current environment image (right) and the corresponding range-angle (middle) and range-velocity (left)
+images. The car is on the right part of the camera image, moving away from the vertical angle of the radar device. The range-angle image shows the position
+at approximately 9m distance on the right-hand side, while the range-velocity image indicates the increasing relative velocity and range.
+
+
+
+we describe our testbed and present the dataset collection                       Ms = 256 samples/chirp. This configuration approximately
+scenario.                                                                        provides [33], [34] the bandwidth BW = 768 MHz, the max-
+                                                                                 imum range of 50m, and the maximum velocity of 54 km/h,
+A. Data Collection Testbed                                                       which are well-fit for the scenario illustrated in Fig. 4 (right).
+                                                                                 Please refer to the data collection testbed description in [22]
+   We adopt the Testbed-1 of the DeepSense 6G dataset [22].                      for further details. Next, we detail the collection scenario and
+The testbed comprises two units: (Unit 1) The stationary unit,                   dataset.
+and (Unit 2) the mobile unit. Among other sensors, unit 1
+employs an FMCW radar (AWR2243BOOST) which has three
+transmitter and four receiver antennas, and a mmWave receiver                    B. Development Dataset
+at 60 GHz, which adopts a uniform linear array (ULA) with                           To generate our dataset for the evaluation, we used the
+Mac = 16 elements. Unit 2 utilizes a 60 GHz quasi-omni                           testbed described in Section VIII-A and adopted Scenario 9 of
+antenna, acts as a transmitter, and is always oriented towards                   the DeepSense 6G dataset [22]. In this scenario, a passenger
+the receiver antenna of unit 1. The setup of unit 1 is shown                     in the back seat of the car holds the transmitter. As shown
+in Fig. 4 (left), where the receiver antenna array and FMCW                      in Fig. 5, the car passes by the stationary unit (Unit 1),
+radar board are placed in close proximity.                                       which collects the radar and beam training measurements.
+   The phased array of unit 1 utilizes an over-sampled beam-                     During the data collection, the road was actively used by other
+forming codebook of B = 64 vectors, which are designed                           cars, pedestrians, and bikers. Our testbed collected the radar
+to cover the field of view. It captures the received power by                    measurements and the received power with each beam.
+applying the codebook beams as a combiner. The combiner                             In the construction of the dataset, the beam providing the
+providing the most power is taken as the optimal beamforming                     highest power is saved as the optimal beamforming vector. The
+vector. For the radar, we only activated one of the TX antennas,                 data is cleaned by only keeping the samples with the target
+while the data from Ma = 4 RX antennas were captured.                            car in sight. This cleaning operation is performed manually by
+We adopted a set of radar parameters based on the TIs short                      inspecting the RGB images captured from a camera attached
+range radar (SRR) example, given by ADC sampling rate                            next to the antenna array. The data samples with the other
+fs = 5 us, µ = 15 MHz/us, Mc = 128 chirps/frame,                                 elements (cars on the other lane, pedestrians, and bikers)
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                        4347
+
+
+
+are also kept to reflect the realistic environment. The final
+dataset comprises 6319 samples, which are separated with
+a 70/20/10% split for the training, validation, and testing.
+A sample from the dataset is illustrated in Fig. 5, with the
+extracted range-angle and range-Doppler images.
+
+C. Discussion on Extension to Other Scenarios
+   It is important to note that the evaluation in this study
+focuses on Scenario 9 of the DeepSense 6G dataset. This
+specific scenario was specifically selected because it is the only
+one within the dataset that involves a single target vehicle. This
+single-target setup aligns directly with the core problem and
+solution we propose, which centers on the fundamental task of                    Fig. 6. The detected angle bin and the optimal beam indices of the training
+radar-aided beam prediction and tracking for a single entity.                    samples are shown with the lookup table (red) entries. The angle bins are
+While the DeepSense 6G dataset includes other scenarios                          obtained using the radar data with (14), and the lookup table is constructed
+                                                                                 via (15).
+with multiple targets, extending our current evaluation to
+these scenarios would introduce additional complexities that
+are beyond the scope of this paper. For instance, handling
+multiple targets would necessitate the incorporation of user
+identification techniques (as explored in prior work [41], [42])
+and track association algorithms, or require additional input
+information for end-to-end solutions to distinguish between
+targets [26]. Our primary objective here is to establish and
+evaluate the performance of end-to-end and modular solutions
+for the fundamental problem of radar-aided beam prediction
+and tracking, and build the basis for future research into more
+complex scenarios.
+
+                              IX. R ESULTS
+                                                                                 Fig. 7. The top-k test accuracy of the proposed approaches. The range-angle
+   In this section, we evaluate2 and compare the performance                     solutions outperform the other solutions, while the deep learning solutions
+                                                                                 slightly outperform the conventional approach. The determination of the
+of the proposed solutions. In particular, we separately evaluate                 range of interest significantly impacts the performance, showing the high
+the classical and machine learning-based beam prediction and                     dependence on the accurate detection of the objects.
+beam tracking approaches. In this evaluation, we adopt our
+dataset described in Section VIII.
+                                                                                 Fig. 6, the angle bins and optimal beams of the training data
+                                                                                 points are shown along with the lookup table. As shown in
+A. Beam Prediction
+                                                                                 the figure, there are multiple angle bins corresponding to each
+   We first evaluate the beam prediction solutions. In particular,               beam, and the accuracy of the detection is not one-to-one. This
+we compare the DNN-based solutions adopting the radar                            is potentially due to the comparably low angular resolution of
+cube with 4-point angle FFT, range-velocity, and range-angle                     the noisy radar measurements and oversampling of the beams.
+maps with 4- and 64- point angle FFTs, respectively, and the                        2) Deep Learning Training and Evaluation: For the eval-
+conventional approach that adopts a lookup solution mapping                      uation of the neural networks, we trained the DNN models
+the beams to the detected angle bins of 64- point angle FFT.                     summarized in Table III using the Adam algorithm [47] with
+These solutions are compared in terms of their prediction                        a learning rate 0.001, batch size 32, and a decay factor γ = 0.1
+accuracy, complexity/inference time, and the dataset size.                       applied every 10 epochs. The networks are trained for 40
+   1) Conventional Signal Processing Solution: For this                          epochs, and the network parameters showing the best top-1
+approach, we first determine the area of interest. With the                      accuracy over the validation dataset are saved for evaluation.
+given scenario, all the available angle bins are utilized in the                 The network training operation is carried out for 5 separate
+problem since the basestation is placed parallel to the road, i.e.,              instances, and the average performance is shown in the follow-
+N a = 1, N a = Na . However, for the range bins, the target                      ing results. Next, we compare the beam prediction accuracy
+car only passes through the closer lane, and any other object                    of the solutions.
+in a different area may cause the object detection to fail. To                      3) Beam Prediction Accuracy: We first compare the top-1
+that end, the range bins are determined as N r = 35, N r = 70,                   prediction accuracy of the solutions. As shown in Fig. 7, the
+based on the inspection of the detected points on the map. In                    range-angle map-based deep learning solutions over-perform
+   2 The numerical computations are carried out on a server with an Intel Xeon
+                                                                                 the range-velocity and radar cube solutions. Compared to
+Silver 4216 processor with an Nvidia RTX Titan GPU. The code is written          the deep learning solutions, the classical solution with an
+with the standard scientific Python libraries and PyTorch.                       accurately selected AoI shows a slightly inferior performance.
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4348                                                                                              IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+
+Fig. 8. The complexity of the proposed radar-aided beam prediction               Fig. 9. Top-1 and Top-5 beam prediction accuracies of the proposed radar-
+approaches are compared in terms of the network inference time, the pre-         aided beam prediction approaches when a fixed percentage of the training
+processing duration, and the number of (neural network) parameters. The          dataset is utilized.
+generation of high-resolution range-angle maps brings significantly higher
+complexity.
+                                                                                    4) Complexity: In Fig. 8, we compare the complexity
+                                                                                 of the DNNs in terms of the number of parameters, pre-
+However, the simple detection mechanism with the full range-                     processing, and network inference durations.3 First, in the
+angle maps shows a high degradation in the performance,                          design of the DNN models, we aimed to keep the number of
+potentially due to the detection errors with the other objects                   parameters similar. To that end, the radar cube, range-velocity,
+in the environment. The deep learning solutions achieve bet-                     and range-angle-based solutions comprise approximately 175k
+ter performance without supervision to accurately select the                     parameters. The classical solutions only require 64 × K
+parameters, which shows the robustness and applicability of                      parameters for 64-point angle FFTs and top-K evaluation.
+the solution to real-world data. Among the deep learning                         These values correspond to the top-K beams of each angle
+solutions, the range-Doppler maps show close performance to                      bin. Second, we compare the inference duration of the neural
+the other deep learning solutions. This is potentially due to two                networks as shown on the left part of Fig. 8. As one can expect,
+reasons: (i) The Doppler velocity is in the velocity towards                     the deep learning solutions show similar inference durations
+the basestation, and hence, it contains angular information.                     since the number of parameters and network architectures are
+(ii) Although the right-to-left and left-to-right movement with                  designed similarly. Third, the central figure in Fig. 8 illustrates
+respect to the basestation cannot be distinguished in the range-                 the radar preprocessing durations, where the larger angle
+Doppler maps, the traffic flow allows it to be determined.                       FFT adopted in the range-angle maps requires a significant
+The vehicles moving left-to-right are on the closer lane and                     additional duration. This presents a trade-off between the beam
+separated by distance. Moreover, the scenario only contains                      prediction accuracy and the complexity of the preprocessing
+the target car moving from left to right as described in                         solution. Depending on the hardware availability, one may
+Section VIII. Finally, the radar cube contains the range-angle                   prefer to design a solution with higher-resolution maps and
+maps of different Doppler velocity values, however, it cannot                    better accuracy. Without an oversampling of the angle FFT
+perform similarly to the 4-point range-angle solution. This is                   dimension, all the approaches show similar durations, present-
+potentially due to the large size and complexity of the input                    ing an advantage for better-performing solutions.
+and the comparative simplicity of the deep learning model.                          5) Impact of Dataset Size: To draw some insights about
+It could be possible to over-perform both solutions with the                     the required dataset size, we consider different percentages
+radar cube adopting more data and higher complexity neural                       of the training dataset to train the neural network models. In
+networks, however, it would be computationally prohibitive.                      Fig. 9, we show the average accuracy of the trained networks
+   The top-3 and top-5 accuracy of the range-angle images                        on the same test samples while only a subset of the training
+reach up to 79.7% and 93.5%, outperforming the classical                         samples is utilized. The figure shows top-1 and top-5 accuracy
+solution by a more significant margin. Furthermore, all the                      values. The lines of the same input for different K values show
+approaches show improvements similar to the range-angle                          similar behavior with different scaling and accuracy levels. In
+based deep learning solutions with increasing K values of                        the figure, the accuracy of the 64-point range-angle solution
+the top-K predictions. Based on the presented results, we                        increases steeper than the others, reaching better accuracy.
+conclude that the deep learning solutions show clear potential                   The radar cube shows the slowest initial increase, possibly
+for real applications, especially with the top-3 and top-5                       due to the larger input size, and eventually reaches similar
+results. Moreover, the comparison of the range-angle solutions                   accuracy to the range-velocity solution. The performance of
+with different angle FFT sizes shows the advantage of the                        the 64-point range-angle solution requires 10 − 20% of the
+maps generated with higher resolution. This is expected to be                    data for starting to saturate, while the other solutions need
+the case with the baseline solution, however, the behavior is                      3 The DNNs are run on the GPU while the preprocessing is applied by the
+also prevalent in the deep learning solution, which shows the                    CPU. Therefore, they are not one-to-one comparable with each other. The
+potential advantages of the larger FFT size.                                     durations scale based on the corresponding specialized hardware separately.
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                          4349
+
+
+
+around 20 − 30% of the training data. This might be due to
+the more straightforward interpretability of the high-resolution
+range-angle maps for the beam prediction task, potentially
+requiring less learning and transformation. The radar cube
+starts to saturate particularly late, and its accuracy may slightly
+increase with more data, which indicates a potential benefit
+from a larger dataset or more complex models. Nevertheless,
+the range-angle and range-Doppler solutions can perform well
+with the presented low complexity and smaller datasets.
+
+
+B. Beam Tracking
+                                                                                 Fig. 10. Comparative study of various classification methods for the classical
+   Next, we evaluate the performance of the beam-tracking                        radar based modular solution with Tp = 0. The linear SVM provides
+                                                                                 almost the highest accuracy, while presents a potentially lower complexity
+solutions. In particular, the modular approach and the end-                      and interpretability.
+to-end deep learning solutions. For the EKF-based modular
+solution, the target vehicle is needed to be tracked within
+time samples, however, it is not necessarily limited to the
+To samples defined for the problem. To this end, for the
+conventional solution, we consider To = ∞, utilizing all the
+relevant previous samples.
+   In contrast to the modular approach, the end-to-end solu-
+tions require a fixed input sequence length, which can be a
+limitation in real-world scenarios where the availability of past
+radar frames might vary or the computational complexity of
+processing long sequences can be high. For this reason, we
+select a sequence length of To = 8 radar maps as input to
+our end-to-end models. Based on the higher accuracy observed
+with range-angle maps in our beam prediction experiments, we
+primarily adopt them as the input for the end-to-end solutions.4
+For training, we employed the AdamW algorithm [48] with
+a learning rate of 10−4 and a weight decay of 10−4 and
+trained the network with a batch size of 16. Additionally, we
+utilized a ReduceLROnPlateau scheduler with a patience of 5,
+which reduced the learning rate by a factor of 10 if the top-                    Fig. 11. The validation and test accuracy of the best models in the
+1 validation accuracy did not improve over those epochs. To                      hyperparameter search.
+facilitate extended hyperparameter optimization and mitigate
+overfitting, we implemented an early stopping condition based
+on the top-1 validation accuracy with a patience of 10, up                          2) Hyperparameters for End-to-End Solutions: Optimizing
+to a maximum of 100 epochs. The model exhibiting the                             the hyperparameters (e.g., layer size, depth) of our end-to-end
+best validation accuracy was saved and subsequently used for                     architectures for various combinations of feature extraction
+evaluating test performance in this section.                                     (CNN/ResNet) and temporal modeling (LSTM/Transformer)
+   1) Comparative Analysis of Classifiers for Modular Solu-                      presented a significant challenge. To address this, we con-
+tion: To validate the effectiveness of our chosen SVM                            ducted an extensive evaluation to identify well-performing
+classifier for beam prediction based on EKF-estimated Carte-                     network configurations for each setting. Our key observations
+sian location and velocity, we performed a comparative                           from this hyperparameter search are summarized below:
+analysis against other common classification techniques, such                      • Well-performing LSTM and transformer models showed
+as decision trees and random forests. With a beam prediction                          similar accuracy, as shown in Fig. 11, typically ranging
+delay of Tp = 0, we evaluated the performance of our linear                           from 44% to 47.5% on the test set and 45% to 49% on
+SVM alongside these methods, as presented in Fig. 10. Our                             the validation set.
+findings reveal that only an MLP with 2 hidden layers and                          • We did not observe a significant performance differ-
+100 neurons demonstrated similar performance to the SVM,                              ence between the CNN and ResNet18 feature extrac-
+while the latter stands out due to its reduced complexity and                         tion models. Various combinations of CNN/ResNet18
+enhanced interpretability of the classification process.                              with LSTM/transformer achieved comparable results,
+                                                                                      often with smaller temporal network configurations. For
+   4 We note that our tests with comparably limited hyperparameters using             instance, we evaluated LSTM with 1 or 2 layers, with
+various inputs (range-Doppler maps and radar cube) for the end-to-end                 more layers generally contributing negatively.
+solutions did not yield similar performance, and in some cases, these models
+struggled to converge, likely due to the higher dimensional input space and        • Our evaluation of the global pooling layer within
+the comparably limited dataset size.                                                  the modified ResNet18 architecture (described in
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4350                                                                                            IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+      Section VII) indicated a negative impact on performance,
+      thus validating our approach of retaining the angular
+      dimension in the range-angle maps.
+  • We also evaluated an angle FFT size of 128 (compared to
+      our primary choice of 64 in the beam prediction section)
+      but found no improvement in performance. This larger
+      FFT size potentially introduced additional complexity and
+      learning difficulty given our comparably limited dataset.
+   Based on these observations, we selected a single can-
+didate model for further evaluation across different future
+prediction windows. Specifically, in the following, we adopt a
+CNN-LSTM architecture characterized by CNN layers with                         Fig. 12. The Top-1 beam prediction accuracy for the future beam is plotted
+output channels [8,16,32,16,8], average pooling kernels of                     for different future prediction windows. The figure compares the modular
+                                                                               EKF-SVM solution with the CNN-LSTM selected from the hyperparameter
+[(1,1),(2,1),(2,2),(2,2),(2,2)], and a kernel size of 3 × 3 for                optimization. The end-to-end solution outperforms the deep learning solution
+each layer. The LSTM component consists of a single layer                      around 5% for future prediction window 0.
+with a hidden dimension of 256. Using this specific model
+(∼1.365M parameters), we now proceed to compare its per-
+formance against the modular approach (EKF-SVM) for future                     with a constant velocity model, demonstrates reasonable per-
+prediction windows.                                                            formance, the end-to-end approach appears better suited to
+   3) Data Augmentation: To further enhance the training                       capture the underlying dynamics. We note that the modular
+of our models, we explored data augmentation techniques.                       beam tracking approach also utilizes a comparably simple
+A key challenge with radar-communication data is maintaining                   machine learning classifier, which provides robustness to the
+the spatial consistency between the two modalities, which                      final predictions. While the end-to-end approach for Tp = 0
+restricts the direct application of common image processing                    present improvements over the beam prediction solutions,
+and radar domain augmentations like flipping or cropping.                      the modular solution performs similarly, while not using
+As an alternative, adding noise to the radar samples presents                  an advanced ML model. This indicates the advantages of
+a straightforward and applicable solution. Considering the                     utilizing radar samples for a longer duration. One interesting
+inherent characteristics of radar data, particularly the limited               observation is that with the increasing duration, the difference
+angular resolution, we hypothesized that introducing synthetic                 between the performance of the solutions show a decreasing
+speckle noise would be more beneficial than adding Gaussian                    trend (besides Tp = 5). Based on the results, end-to-end
+noise. Speckle noise, which introduces multiplicative noise                    deep learning models offer a powerful candidate for radar-
+proportional to the intensity of individual pixels or bins, can                assisted beam tracking, capable of learning complex temporal
+add robustness to angular precision of a singular peak, rather                 patterns and potentially outperforming modular methods. This,
+than the whole object. This addition can be written as:                        however, possibly be mitigated with the use of radar domain
+                                                                               modular blocks, which is an interesting research direction.
+                  H0 = H         (1 + N (0, σ 2 )),                   (28)
+where H represents the original radar map, H0 is the aug-                                                  X. C ONCLUSION
+mented map,          denotes element-wise multiplication, and                     In this paper, we have successfully developed and demon-
+N (0, σ 2 ) represents a random variable drawn from a Gaussian                 strated the feasibility of radar-aided mmWave beam prediction
+distribution with a mean of 0 and a standard deviation of                      and tracking approaches using real-world data. We introduced
+σ = 0.3. This random variable scales the intensity of the                      formulations and solutions for both beam prediction and
+speckle noise.                                                                 future beam tracking, employing end-to-end deep learning
+   For the subsequent training of our models, we augmented                     architectures and modular solutions grounded in radar pro-
+our dataset to twice its original size by applying speckle                     cessing domain knowledge. Our results on the DeepSense 6G
+noise parameterized by a Gaussian distribution with a standard                 dataset, which includes real-world radar and mmWave beam
+deviation of 0.3. This augmentation appeared to offer a slight                 training data, showcase the potential of radar-aided mmWave
+trend towards performance increase and potentially improved                    beam prediction to improve the performance of highly mobile
+stability in the convergence based on our initial observations.                mmWave/sub-THz communication systems, both with domain
+   4) Beam Tracking Accuracy: The accuracy of the solutions                    based modular and end-to-end machine learning approaches.
+is shown in Fig. 12 for different values of the future prediction                 Several interesting open research directions emerge from
+window. Interestingly, the end-to-end solution (CNN-LSTM)                      this work that may be valuable for the broader research
+generally shows a noticeable performance advantage over the                    community. First, future studies could extend the evaluation
+modular solution (EKF-SVM) across different future beam                        to encompass scenarios with more intricate mobility patterns,
+prediction windows. This suggests the ability of the CNN-                      dense user environments, and diverse weather conditions,
+LSTM model to effectively learn and leverage the temporal                      as well as focus on developing more robust and general-
+dependencies in the radar data for tracking and future beam                    izable models. Second, investigating more advanced model
+prediction. While the modular solution, relying on an EKF                      designs for both end-to-end and modular solutions presents a
+
+
+         Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+DEMIRHAN AND ALKHATEEB: RADAR-AIDED BEAM PREDICTION AND TRACKING                                                                                         4351
+
+
+
+promising avenue. This includes exploring the potential                          [18] U. Demirhan and A. Alkhateeb, “Radar aided proactive blockage pre-
+replacement of traditional modular components with machine                            diction in real-world millimeter wave systems,” in Proc. IEEE Int. Conf.
+                                                                                      Commun. (ICC), May 2022, pp. 4547–4552.
+learning models, leveraging domain knowledge through tech-                       [19] A. M. Jaradat, A. Naeem, M. I. Saglam, M. Kartal, and H. Arslan,
+niques like transfer learning, with examples such as Rodnet                           “Radar-aided communication scheduling algorithm for 5G and beyond
+[43] for target detection, time-series based tracking instead of                      networks,” IEEE Access, vol. 10, pp. 96403–96413, 2022.
+                                                                                 [20] C. Liu et al., “Learning-based predictive beamforming for integrated
+Kalman filter, and ML-based transmitter identification. Third,                        sensing and communication in vehicular networks,” IEEE J. Sel. Areas
+although there has been some initial work, the fusion of                              Commun., vol. 40, no. 8, pp. 2317–2334, Aug. 2022.
+radar and mmWave modalities using sophisticated ML models                        [21] J. Zhang et al., “Intelligent integrated sensing and communication: A
+remains a compelling area for further exploration. In particular,                     survey,” Sci. China Inf. Sci., vol. 68, no. 3, pp. 1–42, Mar. 2025.
+                                                                                 [22] A. Alkhateeb et al., “DeepSense 6G: A large-scale real-world multi-
+addressing the practical implementation challenges such as                            modal sensing and communication dataset,” 2022, arXiv:2211.09769.
+the design of lower complexity models, potentially through                       [23] Z. Chen and J. Xie, “Radar aided active prediction based on deep
+techniques like network pruning, will be crucial directions for                       learning,” in Proc. IEEE Int. Symp. Broadband Multimedia Syst. Broad-
+                                                                                      cast. (BMSB), Jun. 2023, pp. 1–5.
+future efforts to realize these systems in practice.                             [24] L. Chen, K. Liu, Z. Zhang, and B. Li, “Beam selection and power
+                                                                                      allocation: Using deep learning for sensing-assisted communication,”
+                                                                                      IEEE Wireless Commun. Lett., vol. 13, no. 2, pp. 323–327, Feb. 2024.
+                             R EFERENCES
+                                                                                 [25] Q. Zhou, Y. Gong, and A. Nallanathan, “Radar-aided beam selec-
+[1]  U. Demirhan and A. Alkhateeb, “Radar aided 6G beam prediction:                   tion in MIMO communication systems: A federated transfer learning
+     Deep learning algorithms and real-world demonstration,” in Proc. IEEE            approach,” IEEE Trans. Veh. Technol., vol. 73, no. 8, pp. 12172–12177,
+     Wireless Commun. Netw. Conf. (WCNC), Apr. 2022, pp. 2655–2660.                   Aug. 2024.
+[2] A. Alkhateeb, S. Alex, P. Varkey, Y. Li, Q. Qu, and D. Tujkovic, “Deep       [26] G. Charan, U. Demirhan, J. Morais, A. Behboodi, H. Pezeshki, and
+     learning coordinated beamforming for highly-mobile millimeter wave               A. Alkhateeb, “Multi-modal beam prediction challenge 2022: Towards
+     systems,” IEEE Access, vol. 6, pp. 37328–37348, 2018.                            generalization,” 2022, arXiv:2209.07519.
+[3] B. P. Ginsburg et al., “A multimode 76-to-81GHz automotive radar             [27] B. Shi, M. Li, M.-M. Zhao, M. Lei, and L. Li, “Multimodal deep learning
+     transceiver with autonomous monitoring,” in IEEE Int. Solid-State                empowered millimeter-wave beam prediction,” in Proc. IEEE 99th Veh.
+     Circuits Conf. (ISSCC) Dig. Tech. Papers, Feb. 2018, pp. 158–160.                Technol. Conf. (VTC-Spring), Jun. 2024, pp. 1–6.
+[4] P. Kumari, J. Choi, N. González-Prelcic, and R. W. Heath Jr., “IEEE         [28] J. Nie, Q. Zhou, J. Mu, and X. Jing, “Vision and radar multimodal
+     802.11ad-based radar: An approach to joint vehicular communication-              aided beam prediction: Facilitating metaverse development,” in Proc.
+     radar system,” IEEE Trans. Veh. Technol., vol. 67, no. 4, pp. 3012–3027,         2nd Workshop Integr. Sens. Commun. Metaverse, Jun. 2023, pp. 13–18.
+     Apr. 2018.                                                                  [29] Y. Tian et al., “Multimodal transformers for wireless communications:
+[5] A. Taha, Q. Qu, S. Alex, P. Wang, W. L. Abbott, and A. Alkhateeb,                 A case study in beam prediction,” 2023, arXiv:2309.11811.
+     “Millimeter wave MIMO-based depth maps for wireless virtual and             [30] Y. Cui et al., “Sensing-assisted high reliable communication: A
+     augmented reality,” IEEE Access, vol. 9, pp. 48341–48363, 2021.                  transformer-based beamforming approach,” IEEE J. Sel. Topics Signal
+[6] U. Demirhan and A. Alkhateeb, “Integrated sensing and communication               Process., vol. 18, no. 5, pp. 782–795, Jul. 2024.
+     for 6G: Ten key machine learning roles,” IEEE Commun. Mag., vol. 61,        [31] Q. Zhu, Y. Wang, W. Li, H. Huang, and G. Gui, “Advancing multi-
+     no. 5, pp. 113–119, May 2023.                                                    modal beam prediction with cross-modal feature enhancement and
+[7] M. Alrabeiah and A. Alkhateeb, “Deep learning for mmWave beam and                 dynamic fusion mechanism,” IEEE Trans. Commun., vol. 73, no. 9,
+     blockage prediction using sub-6 GHz channels,” IEEE Trans. Commun.,              pp. 7931–7940, Sep. 2025.
+     vol. 68, no. 9, pp. 5504–5518, Sep. 2020.                                   [32] K. He, X. Zhang, S. Ren, and J. Sun, “Deep residual learning for
+[8] A. Ali, N. González-Prelcic, and R. W. Heath Jr., “Millimeter wave               image recognition,” in Proc. IEEE Conf. Comput. Vis. Pattern Recognit.
+     beam-selection using out-of-band spatial information,” IEEE Trans.               (CVPR), Jun. 2016, pp. 770–778.
+     Wireless Commun., vol. 17, no. 2, pp. 1038–1052, Feb. 2018.                 [33] X. Li, X. Wang, Q. Yang, and S. Fu, “Signal processing for TDM
+[9] G. Charan, T. Osman, A. Hredzak, N. Thawdar, and A. Alkhateeb,                    MIMO FMCW millimeter-wave radar sensors,” IEEE Access, vol. 9,
+     “Vision-position multi-modal beam prediction using real millimeter               pp. 167959–167971, 2021.
+     wave datasets,” 2021, arXiv:2111.07574.
+                                                                                 [34] C. Iovescu and S. Rao, “The fundamentals of millimeter wave sensors,”
+[10] V. Va, T. Shimizu, G. Bansal, and R. W. Heath Jr., “Position-aided
+                                                                                      Texas Instrum., Dallas, TX, USA, Tech. Rep., 2017, pp. 1–8. [Online].
+     millimeter wave V2I beam alignment: A learning-to-rank approach,” in
+                                                                                      Available: https://www.mouser.lt/pdfdocs/mmwavewhitepaper.pdf
+     Proc. IEEE 28th Annu. Int. Symp. Pers., Indoor, Mobile Radio Commun.
+     (PIMRC), Oct. 2017, pp. 1–5.                                                [35] V. Dham, “Programming chirp parameters in TI radar devices,” Texas
+[11] M. Alrabeiah, A. Hredzak, and A. Alkhateeb, “Millimeter wave base                Instrum., Dallas, TX, USA, Tech. Rep. SWRA553, 2017.
+     stations with cameras: Vision-aided beam and blockage prediction,” in       [36] A. Alkhateeb, O. El Ayach, G. Leus, and R. W. Heath Jr., “Channel
+     Proc. IEEE 91st Veh. Technol. Conf., May 2020, pp. 1–5.                          estimation and hybrid precoding for millimeter wave cellular systems,”
+[12] A. Klautau, N. González-Prelcic, and R. W. Heath Jr., “LiDAR data for           IEEE J. Sel. Topics Signal Process., vol. 8, no. 5, pp. 831–846, Oct.
+     deep learning-based mmWave beam-selection,” IEEE Wireless Commun.                2014.
+     Lett., vol. 8, no. 3, pp. 909–912, Jun. 2019.                               [37] Y. Zhang, M. Alrabeiah, and A. Alkhateeb, “Reinforcement learning
+[13] S. Jiang, G. Charan, and A. Alkhateeb, “LiDAR aided future beam                  of beam codebooks in millimeter wave and terahertz MIMO systems,”
+     prediction in real-world millimeter wave V2I communications,” IEEE               IEEE Trans. Commun., vol. 70, no. 2, pp. 904–919, Feb. 2022.
+     Wireless Commun. Lett., vol. 12, no. 2, pp. 212–216, Feb. 2023.             [38] X. Li and A. Alkhateeb, “Deep learning for direct hybrid precoding in
+[14] A. Ali, N. González-Prelcic, and A. Ghosh, “Millimeter wave V2I beam-           millimeter wave massive MIMO systems,” in Proc. 53rd Asilomar Conf.
+     training using base-station mounted radar,” in Proc. IEEE Radar Conf.            Signals, Syst., Comput., Nov. 2019, pp. 800–805.
+     (RadarConf), Apr. 2019, pp. 1–5.                                            [39] H. Luo, U. Demirhan, and A. Alkhateeb, “Millimeter wave V2V beam
+[15] F. Liu, W. Yuan, C. Masouros, and J. Yuan, “Radar-assisted predictive            tracking using radar: Algorithms and real-world demonstration,” in Proc.
+     beamforming for vehicular links: Communication served by sensing,”               31st Eur. Signal Process. Conf. (EUSIPCO), Sep. 2023, pp. 740–744.
+     IEEE Trans. Wireless Commun., vol. 19, no. 11, pp. 7704–7719, Nov.          [40] R. Schubert, E. Richter, and G. Wanielik, “Comparison and evaluation of
+     2020.                                                                            advanced motion models for vehicle tracking,” in Proc. 11th Int. Conf.
+[16] W. Yuan, F. Liu, C. Masouros, J. Yuan, D. W. K. Ng, and N. González-            Inf. Fusion, Cologne, Germany, Jul. 2008, pp. 1–6.
+     Prelcic, “Bayesian predictive beamforming for vehicular networks: A         [41] L. Cazzella, M. Mizmizi, D. Tagliaferri, D. Badini, M. Matteucci,
+     low-overhead joint radar-communication approach,” IEEE Trans. Wire-              and U. Spagnolini, “Deep learning-based target-to-user association in
+     less Commun., vol. 20, no. 3, pp. 1442–1456, Mar. 2021.                          integrated sensing and communication systems,” IEEE J. Sel. Topics
+[17] G. Charan, M. Alrabeiah, and A. Alkhateeb, “Vision-aided dynamic                 Signal Process., vol. 18, no. 5, pp. 886–900, Jul. 2024.
+     blockage prediction for 6G wireless communication networks,” in Proc.       [42] U. Demirhan and A. Alkhateeb, “Enabling ISAC in real world:
+     IEEE Int. Conf. Commun. Workshops (ICC Workshops), Jun. 2021,                    Beam-based user identification with machine learning,” 2024,
+     pp. 1–6.                                                                         arXiv:2411.06578.
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+4352                                                                                              IEEE TRANSACTIONS ON COMMUNICATIONS, VOL. 74, 2026
+
+
+
+[43] Y. Wang, Z. Jiang, X. Gao, J.-N. Hwang, G. Xing, and H. Liu, “RODNet:                                 Ahmed Alkhateeb (Senior Member, IEEE) received
+     Radar object detection using cross-modal supervision,” in Proc. IEEE                                  the Ph.D. degree in electrical engineering from
+     Winter Conf. Appl. Comput. Vis. (WACV), Jan. 2021, pp. 504–513.                                       The University of Texas at Austin, Austin, TX,
+[44] T. Akita and S. Mita, “Object tracking and classification using                                       USA, in August 2016. From September 2016 to
+     millimeter-wave radar based on LSTM,” in Proc. IEEE Intell. Transp.                                   December 2017, he was a Wireless Communica-
+     Syst. Conf. (ITSC), Auckland, New Zealand, Oct. 2019, pp. 1110–1115.                                  tions Researcher with the Connectivity Laboratory,
+[45] J.-W. Choi, S.-J. Ryu, and J.-H. Kim, “Short-range radar based real-time                              Facebook. In Spring 2018, he joined Arizona State
+     hand gesture recognition using LSTM encoder,” IEEE Access, vol. 7,                                    University (ASU), Tempe, AZ, USA, where he is
+     pp. 33610–33618, 2019.                                                                                currently an Associate Professor with the School of
+[46] F. A. Gers, J. Schmidhuber, and F. Cummins, “Learning to forget:                                      Electrical, Computer and Energy Engineering. His
+     Continual prediction with LSTM,” Neural Comput., vol. 12, no. 10,                                     research interests include wireless communications,
+     pp. 2451–2471, Oct. 2000.                                                   communication theory, signal processing, machine learning, and applied math.
+[47] D. P. Kingma and J. Ba, “Adam: A method for stochastic optimization,”       He was a recipient of the 2012 MCD Fellowship from The University of Texas
+     2014, arXiv:1412.6980.                                                      at Austin, the 2016 IEEE Signal Processing Society Young Author Best Paper
+[48] I. Loshchilov and F. Hutter, “Decoupled weight decay regularization,”       Award, and the 2021 NSF CAREER Award.
+     2017, arXiv:1711.05101.
+
+
+
+                         Umut Demirhan received the B.S. and M.S. degrees
+                         from Bilkent University, Ankara, Türkiye, and the
+                         Ph.D. degree in electrical engineering from Arizona
+                         State University, Tempe, AZ, USA, in 2024. His
+                         research interests include wireless communications,
+                         signal processing, and machine learning, with a
+                         particular focus on cell-free massive MIMO systems
+                         and integrated sensing and communications.
+
+
+
+
+           Authorized licensed use limited to: Hanyang University. Downloaded on July 23,2026 at 09:26:25 UTC from IEEE Xplore. Restrictions apply.
+
