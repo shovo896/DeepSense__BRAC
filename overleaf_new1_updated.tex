@@ -101,15 +101,8 @@ Zarei \emph{et al.} (2025)~\cite{zarei2025lstm} & LSTM future-beam prediction us
 \end{tabularx}
 \end{table*}
 
-\section{Methodology}
-\label{sec:methodology}
-
-\begin{figure*}[!t]
-    \centering
-    \includegraphics[width=0.91\textwidth]{figures/Architec.png}
-    \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
-    \label{fig:architecture}
-\end{figure*}
+\section{System Model and Problem Formulation}
+\label{sec:system_model}
 
 \subsection{System Model and Beam-Label Construction}
 We consider the real-world UAV link used in DeepSense~6G Scenario~23. The stationary unit contains an RGB camera and a 16-element phased-array receiver operating in the 60-GHz band, while the drone carries a quasi-omnidirectional transmitter, GPS receiver, and inertial sensors \cite{charan2022drone,alkhateeb2023deepsense}. Let $\mathcal{F}=\{\mathbf{f}_q\}_{q=0}^{Q-1}$ denote the receiver codebook. For sample $i$, the optimal beam is the codeword that maximizes the measured receive power,
@@ -124,6 +117,18 @@ Each learning instance is
  \mathcal{S}_i=(\mathbf{I}_i,\mathbf{g}_i,\mathbf{c}_i,y_i),
 \end{equation}
 where $\mathbf{I}_i$ is the RGB frame, $\mathbf{g}_i$ is a geometry-and-motion vector, and $\mathbf{c}_i$ is the geometry-derived proxy-channel vector. The classifier $f_{\boldsymbol{\Theta}}$ produces logits $\mathbf{z}_i\in\mathbb{R}^{32}$ and posterior scores $\mathbf{p}_i=\operatorname{softmax}(\mathbf{z}_i)$.
+
+\subsection{Problem Formulation}
+The learning problem is formulated as sensing-assisted beam ranking rather than channel reconstruction. Given the low-overhead observation pair $(\mathbf{I}_i,\mathbf{x}_i)$, where $\mathbf{x}_i=(x_i,y_i^{\mathrm{pos}})$ denotes the available position record, the objective is to learn a mapping
+\begin{equation}
+ f_{\boldsymbol{\Theta}}:(\mathbf{I}_i,\mathbf{x}_i)\mapsto \mathbf{p}_i,
+\end{equation}
+such that the beam assigned the largest posterior score matches the measured optimal label in \eqref{eq:beam-label}. For practical beam management, the complete ranking is more important than a single hard decision because the receiver can probe a short candidate list before falling back to a full codebook sweep. Accordingly, the model is evaluated by whether $y_i$ appears in the Top-$k$ set induced by $\mathbf{p}_i$.
+
+This formulation imposes three constraints that guide the architecture. First, no measured CSI is available at inference time, so the proxy-channel input must be computed only from the position record. Second, camera and position observations have different failure modes: image quality can degrade under illumination or occlusion, whereas position-derived features can become unreliable under localization noise or distribution shift. Third, the model must preserve independently interpretable branches so that ablation, stress testing, and fallback behavior can be evaluated. The proposed framework is therefore designed as a staged multimodal predictor rather than a monolithic end-to-end concatenation model.
+
+\section{Proposed Multimodal Beam Prediction Framework}
+\label{sec:proposed_framework}
 
 \subsection{Dataset Alignment and Preprocessing}
 Image and position tables are joined by sample index; unresolved images or missing position records are excluded. The fixed partitions contain 6,832 training, 3,416 validation, and 1,139 test examples. After model selection, training and validation are combined into 10,248 fitting samples, while the official test partition is retained for evaluation. The output contains all 32 candidates, with 29 classes observed in the aligned split. Training images are resized, randomly cropped to $224\times224$, mildly color-jittered, rotated within $\pm5^{\circ}$, and randomly erased with probability $0.10$; evaluation uses deterministic resizing and center cropping. Horizontal flipping is omitted because left--right orientation encodes beam direction.
@@ -160,7 +165,14 @@ To expose nonlinear distance and direction structure, we define a normalized ref
 \end{multline}
 Component magnitudes are min--max normalized with fitting-set extrema to obtain $\mathbf{c}_i\in[0,1]^{11}$. Equation~\eqref{eq:proxy} is a position lifting only: it neither estimates the complex propagation channel nor uses CSI measurements at inference time.
 
-\subsection{Staged Multimodal Network}
+\subsection{Proposed Model Architecture}
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.91\textwidth]{figures/Architec.png}
+    \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
+    \label{fig:architecture}
+\end{figure*}
+
 Fig.~\ref{fig:architecture} summarizes the network. The image branch uses ImageNet-pretrained EfficientNet-B3 \cite{tan2019efficientnet}; the early stem and first block are frozen, later blocks are fine-tuned, and global pooling yields a 1,536-dimensional feature.
 
 The proxy branch is a two-layer 256-unit MLP with batch normalization, GELU, and dropout; after proxy-only training, its classifier is removed and its 256-dimensional representation is retained. Image and proxy features are concatenated and mapped by a LayerNorm--MLP head to a refined 256-dimensional image--proxy representation. The optional geometry branch maps 15 inputs to a 96-dimensional embedding, which is concatenated with the refined feature before a 32-logit final classifier. During this final stage, the image--proxy network is frozen and only the geometry encoder and final head are optimized.
@@ -174,7 +186,9 @@ More formally, let $E_{I}$, $E_{C}$, and $E_{G}$ denote the image, proxy, and ge
 where $[\cdot;\cdot]$ denotes concatenation. Encoder freezing yields a block-wise schedule in which auxiliary heads learn reusable modality representations and are discarded before inference; this also makes ablations comparable across variants.
 
 \subsection{Staged Training Procedure}
-Algorithm~\ref{alg:staged_training} gives the fitting schedule; Algorithm~\ref{alg:drift_audit} gives the split audit.
+Algorithm~\ref{alg:staged_training} gives the fitting schedule; Algorithm~\ref{alg:drift_audit} gives the split audit. The staged design is used to control optimization and to make the contribution of each sensing stream measurable. Directly training all branches from random task heads caused the high-dimensional image features to dominate early gradients, while the low-dimensional proxy and geometry inputs learned more slowly. We therefore first train the image and proxy branches with their own auxiliary classifiers, remove those classifiers, and reuse only the learned encoders. This produces modality representations that already solve the 32-beam task before they are fused.
+
+The second stage trains the image--proxy fusion head with both encoders frozen. This isolates the benefit of cross-modal interaction from additional backbone adaptation and keeps the image-only, proxy-only, and image--proxy ablations comparable. The final geometry stage is deliberately diagnostic: the image--proxy network is fixed, and only the geometry encoder plus final classifier are optimized. If the geometry branch improves accuracy, it indicates residual spatial or motion information not captured by the proxy lifting; if it does not, the result supports redundancy between the engineered proxy and explicit geometry under the fixed Scenario~23 split. All normalizers are fitted only on $\mathcal{D}_{\mathrm{fit}}$ to avoid test leakage, and the drift audit is executed before interpreting the reported test accuracy.
 
 \begin{figure*}[t]
 \centering
@@ -226,7 +240,9 @@ Algorithm~\ref{alg:staged_training} gives the fitting schedule; Algorithm~\ref{a
 \end{figure*}
 
 \subsection{Inference-Time Beam Recommendation}
-After training, the network returns an ordered Top-$k$ candidate list that can be followed by a short radio refinement sweep. Algorithm~\ref{alg:beam_recommendation} gives the inference interface.
+After training, the network returns an ordered Top-$k$ candidate list that can be followed by a short radio refinement sweep. Algorithm~\ref{alg:beam_recommendation} gives the inference interface. For each new UAV observation, the receiver uses one RGB frame and the corresponding position tuple to construct the same image crop, geometry vector, and proxy-channel vector used during training. The fitting-set normalizers are then reused unchanged, ensuring that deployment-time scaling is identical to the reported evaluation protocol.
+
+The softmax output is used primarily as a ranking score rather than as a calibrated link-quality estimate. In a practical beam-management loop, the first ranked beam can be tested immediately; if its received power is insufficient, the remaining Top-$k$ candidates provide a compact refinement set without sweeping the full 32-beam codebook. Thus Top-1 accuracy measures immediate beam selection, whereas Top-3 and Top-5 accuracy quantify how often a short recovery sweep still contains the optimal beam. The candidate list can also support confidence-aware operation: a small gap between the two highest scores may trigger additional probing, while a missing or corrupted modality should fall back to the corresponding unimodal head rather than forcing static concatenation.
 
 \begin{figure}[!t]
 \centering
@@ -259,9 +275,10 @@ After training, the network returns an ordered Top-$k$ candidate list that can b
 \end{figure}
 
 \FloatBarrier
-\section{Experimental Setup}
+\section{Experiments and Evaluation Protocol}
 \label{sec:experimental_setup}
 
+\subsection{Training and Optimization}
 The implementation uses PyTorch, \texttt{timm} EfficientNet-B3, CUDA-enabled Google Colab, fixed seed 42, and mini-batches of 16. All normalizers are fitted only on the 10,248-sample fitting set. The image branch is trained for 20 epochs with AdamW using learning rates $5\times10^{-5}$ for the unfrozen backbone and $3\times10^{-4}$ for the head. The proxy MLP is trained for 100 epochs with learning rate $3\times10^{-4}$ and weight decay $10^{-3}$. The image--proxy and geometry heads are then trained for 20 and 32 epochs, respectively, with frozen preceding encoders, cosine annealing, and gradient clipping. The current notebook reports the best checkpoint observed during the fixed-partition development sweep; therefore, the results are fixed-split model-selection evidence, not statistically independent post-selection estimates.
 
 For the final stage, cross-entropy with label smoothing $\epsilon=0.03$ is used:
@@ -270,6 +287,8 @@ For the final stage, cross-entropy with label smoothing $\epsilon=0.03$ is used:
  \left[(1-\epsilon)\mathbb{1}(q=y_i)+\frac{\epsilon}{Q}\right]\log p_{i,q}.
  \label{eq:ce}
 \end{equation}
+
+\subsection{Performance Metrics}
 Performance is reported using Top-$k$ accuracy for $k\in\{1,3,5\}$,
 \begin{equation}
  \operatorname{Acc@}k=\frac{100}{N}\sum_{i=1}^{N}
@@ -280,6 +299,8 @@ Top-1 measures exact beam selection, whereas Top-3 and Top-5 quantify the probab
 
 \section{Results and Discussion}
 \label{sec:results}
+
+The evaluation is organized around three questions. First, we measure whether proxy-channel lifting improves the strongest single modality under clean test inputs. Second, we test whether the fused model remains reliable when one sensing stream is degraded or unavailable. Third, we use group-level attribution to identify whether the observed gains come from complementary information or from over-reliance on a fragile branch. This structure separates headline accuracy from operational robustness, which is essential for beam management in mobile UAV links.
 
 \subsection{Ablation of the Input Representations}
 
@@ -379,13 +400,6 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
 
 Fig.~\ref{fig:stress_panel} shows asymmetric degradation. Under a black image, fusion retains 44.60\% accuracy compared with 23.18\% for image-only inference, indicating that the proxy branch supplies useful fallback information. The reverse failure is more severe: zeroing the proxy reduces fusion to 8.52\% even though the independently trained image model remains at 85.43\%. Gaussian proxy noise lowers fusion to 64.53\%, whereas the NLOS-like shift causes only a 2.46-point loss. Static concatenation therefore does not automatically route decisions toward the healthier modality; deployment requires modality-presence indicators, reliability-aware gates, and random modality masking during training.
 
-\begin{figure*}[!b]
-    \centering
-    \includegraphics[width=0.92\textwidth]{xai_unified_multimodal_explanation.png}
-    \caption{Explainable multimodal attribution. Image and proxy contribute 54.28 and 29.17 percentage points beyond chance on clean input; under corruption, invalid proxy values can receive negative attribution and drive the fusion head away from image-supported decisions.}
-    \label{fig:xai_panel}
-\end{figure*}
-
 \subsection{Explainable Multimodal Attribution Analysis}
 \label{subsec:xai}
 
@@ -398,7 +412,21 @@ We use performance-based group Shapley values to explain image and proxy contrib
 \end{equation}
 Unlike pixel saliency, this diagnostic attributes complete sensing branches and is reproducible from full-partition ablation scores.
 
-Fig.~\ref{fig:xai_panel} assigns about 65.0\% of above-chance clean performance to the image branch and 35.0\% to the proxy branch. Under a black image, image attribution contracts to 2.2 points and proxy attribution rises to 39.3 points. Under a zeroed proxy, the proxy attribution becomes $-37.6$ points, showing that an invalid branch can actively harm the fusion decision rather than being ignored. This directly motivates quality-aware or uncertainty-weighted fusion.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/xai_global_group_shapley.png}
+    \caption{Global group-Shapley decomposition of clean Top-1 accuracy. Image and proxy contribute 54.28 and 29.17 percentage points beyond chance, respectively, recovering the 86.57\% joint prediction.}
+    \label{fig:xai_global}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/xai_conditioned_attribution_shift.png}
+    \caption{Conditioned group-Shapley attribution under input stress. Invalid proxy values can receive negative attribution and drive the fusion head away from image-supported decisions.}
+    \label{fig:xai_conditioned}
+\end{figure}
+
+Figs.~\ref{fig:xai_global} and~\ref{fig:xai_conditioned} assign about 65.0\% of above-chance clean performance to the image branch and 35.0\% to the proxy branch. Under a black image, image attribution contracts to 2.2 points and proxy attribution rises to 39.3 points. Under a zeroed proxy, the proxy attribution becomes $-37.6$ points, showing that an invalid branch can actively harm the fusion decision rather than being ignored. This directly motivates quality-aware or uncertainty-weighted fusion.
 
 \FloatBarrier
 
@@ -409,10 +437,13 @@ Top-$k$ accuracy has a direct beam-management interpretation: Top-3 examines onl
 
 The drift audit and ablation results should be interpreted within four boundaries. First, all results use one real-world scenario, one partition, and one pseudorandom seed; cross-site, cross-weather, trajectory-disjoint, and repeated-seed generalization remain unmeasured. Second, because best checkpoints are reported from a fixed-partition sweep, the values are model-development evidence; a definitive study should select checkpoints only on a training-held validation set and evaluate the test partition once. Third, the perturbations are synthetic diagnostics, not a distribution of naturally collected camera or radio faults. Fourth, group-Shapley values are functional model-reliance attributions, not causal effects of physical sensors. These limitations do not invalidate the comparison, but they prevent claims of statistical superiority or deployment readiness.
 \FloatBarrier
+\clearpage
 \section{Conclusion}
 \label{sec:conclusion}
 
-This work developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with transparent position-derived proxy-channel lifting and an optional geometry branch. On the fixed Scenario~23 partition, image--proxy fusion achieved the strongest best-observed result, with 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy improved image-only Top-1 accuracy by 1.14 points, whereas the additional geometry branch did not improve the best fusion model. Drift, stress, and group-Shapley analyses show that proxy lifting improves candidate-list reliability but that static fusion can fail when an input branch is unavailable. A stronger validation stage should use validation-only checkpoint selection, repeated seeds, trajectory-disjoint testing, naturally occurring sensor-loss sequences, calibrated uncertainty, and edge-platform latency/energy measurements.
+This work developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with transparent position-derived proxy-channel lifting and an optional geometry branch for real-world UAV mmWave beam selection. On the fixed DeepSense~6G Scenario~23 partition, image--proxy fusion achieved the strongest best-observed result, with 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy improved image-only Top-1 accuracy by 1.14 percentage points, whereas the additional geometry branch did not improve the best fusion model, suggesting that the proxy lifting already captures most of the useful range-and-direction structure under this split.
+
+Beyond nominal accuracy, the drift, stress, and group-Shapley analyses show that candidate-list reliability and modality robustness must be evaluated separately. The fused model is effective when both inputs are valid, but it can fail sharply when a branch is unavailable, especially when the proxy vector is zeroed. A stronger validation stage should therefore use validation-only checkpoint selection, repeated seeds, trajectory-disjoint testing, naturally occurring sensor-loss sequences, calibrated uncertainty, and edge-platform latency/energy measurements before claiming deployment readiness.
 
 \balance
 \input{references}

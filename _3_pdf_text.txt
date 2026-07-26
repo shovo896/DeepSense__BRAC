@@ -1,0 +1,545 @@
+412                                                                             JOURNAL OF COMMUNICATIONS AND NETWORKS, VOL. 27, NO. 5, OCTOBER 2025
+
+
+
+
+       Multi-Modal Sensing-assisted Beam Prediction
+                using Real-World Dataset
+                                    Yerin Yeo, Junghyun Kim, Jihyung Kim, and Junhwan Lee
+
+
+
+
+   Abstract—This paper explores techniques for beam prediction                            The “Multi-modal beam prediction challenge 2022: Towards
+using multi-modal sensing data. Specifically, our aim is to develop                    generalization” competition [1] was initiated to provide a
+a deep learning model that predicts the optimal beam using                             platform for the design and evaluation of AI-based beam
+information collected from camera, LiDAR, radar, and GPS sen-
+sors. For this purpose, we propose ResNet-SE, which integrates                         prediction models suitable for real-world wireless communi-
+a squeeze-and-excitation network with ResNet, and PIformer,                            cation environments. This competition offers a comprehensive
+a transformer-based model we design using pooling layers and                           real-world multi-modal dataset, DeepSense 6G dataset [2],
+inception mixer modules. Experimental results demonstrate a                            which includes communication and sensing data collected
+22% improvement in prediction accuracy and a 38% reduction                             from various real-world locations and at different times of
+in training time compared to the state-of-the-art model.
+                                                                                       the day. In a significant research [3] utilizing this dataset,
+   Index Terms—Beam prediction, deep learning, multi-modal                             the authors proposed a neural network-based method that
+sensing, transformer, wireless communications.
+                                                                                       effectively utilizes user location information for beam predic-
+                                                                                       tion. Additionally, the authors in [4] suggested a multi-modal
+                                                                                       machine learning-based beam prediction technique that uses
+                            I. I NTRODUCTION                                           camera and GPS sensor data. A recent study [5] introduced a
+        Illimeter-wave (mmWave) communication systems uti-
+M       lize beamforming technology with large antenna arrays
+to achieve exceptional data rates. The use of narrow beams in
+                                                                                       model that combines a convolutional neural network (CNN)-
+                                                                                       based neural network structure, specifically ResNet, with a
+                                                                                       transformer structure [6] to utilize data collected from camera,
+beamforming minimizes interference between nodes and max-                              LiDAR, radar, and GPS sensors for beam prediction. The
+imizes the received power of target beam. However, optimally                           transformer blocks are used after each ResNet block to learn
+managing narrow beams requires significant training overhead,                          the correlations between different modalities and generate
+especially in high-speed mobility environments, presenting                             fused latent features for the next level of abstraction. This
+considerable challenges in beam management. One effective                              approach represents an advanced integration of diverse sensor
+approach to overcome this issue is to predict the optimal beam                         data, aiming to enhance the accuracy and reliability of beam
+using multi-modal sensing data instead of in-band radio sig-                           prediction in complex environments.
+nals. The use of multi-modal sensing data in integrated sensing                           In this paper, we propose a new beam prediction model
+and communication holds potential for improving performance                            that builds upon and improves the state-of-the-art (SOTA)
+in challenging environments that support communication for                             model [5] through two approaches. First, we enhanced the
+high-speed moving devices, such as unmanned vehicles or                                feature extraction performance by incorporating a squeeze-
+autonomous cars. For instance, a base station (BS) equipped                            and-excitation (SE) network [7] into the ResNet structure.
+with camera, LiDAR, radar, and GPS sensors can collect                                 Second, we propose a transformer architecture called PIformer,
+images, point clouds, radar signals, and location information,                         which uses pooling layers [8] and Inception Mixer modules [9]
+utilizing this data for beam prediction. Using multi-modal data                        instead of the self-attention mechanism used in traditional
+collected from various sensors simultaneously allows for a                             transformers [10] and vision transformers (ViT) [11]. With
+more robust response to environmental changes and obstacles,                           this structure, the proposed model can efficiently extract both
+obtaining information that may not be available from a specific                        low-frequency and high-frequency features from the data. In
+sensor through other sensors.                                                          experimental results using the DeepSense 6G dataset, the
+   Manuscript received May 17, 2024; revised May 22, 2025; approved                    proposed model demonstrated superior performance compared
+for publication by Mi, De, Guest Editor, June 21, 2025.                                to the SOTA model in both Top-K beam prediction accuracy
+   This study was supported by an Institute of Information & Communications            and distance-based accuracy (DBA) score [1]. Furthermore, it
+Technology Planning & Evaluation (IITP) grant funded by the Korean
+government (MSIT) (No. 2021-0-00794, Development of 3D Spatial Mobile                  was observed that our model has lower complexity than the
+Communication Technology).                                                             SOTA model, as evidenced by reductions in the number of
+   Yerin Yeo and Junghyun Kim are with the Department of Artificial                    parameters as well as training and testing times. This indicates
+Intelligence and Deep Learning Architecture Research Center, Sejong Uni-
+versity, Seoul 05006, Republic of Korea, emails: 23110387@sju.ac.kr,                   that the model not only enhances prediction accuracy but also
+j.kim@sejong.ac.kr.                                                                    improves efficiency, making it a more practical option for real-
+   Jihyung Kim and Junhwan Lee are with the Electronics and Telecom-                   world applications.
+munications Research Institute, Daejeon 34129, Republic of Korea,
+emails: {savant21, junhwanlee}@etri.re.kr.
+   Junghyun Kim is the corressponding author.
+   Digital Object Identifier (DOI): 10.23919/JCN.2025.000049
+
+                                                          Creative Commons Attribution-NonCommercial (CC BY-NC).
+         This is an Open Access article distributed under the terms of Creative Commons Attribution Non-Commercial License (http://creativecommons.org/licenses/by-nc/3.0)
+                     which permits unrestricted non-commercial use, distribution, and reproduction in any medium, provided that the original work is properly cited.
+
+                                                                   1229-2370/25/$10.00 © 2025 KICS
+YEO et al.: MULTI-MODAL SENSING-ASSISTED BEAM PREDICTION ...                                                                      413
+
+
+
+    II. S YSTEM M ODEL AND P ROBLEM F ORMULATION                     were applied to prepare the data for training the beam pre-
+A. System Model                                                      diction model. We first downsampled a 64 × 1 power vector
+                                                                     to 32 × 1. A 16-element antenna array operating in the 60
+   We consider a wireless communication system where a               GHz frequency band received the transmitted signal. The BS
+BS with N antennas and a user equipment (UE) with sin-               utilized an oversampled codebook of 64 pre-defined beams.
+gle antenna. The system adopts a pre-defined beamforming             Therefore, even with downsampling, it does not affect the
+                    M
+codebook F = {fm }m=1 , where fm ∈ CN ×1 and M is the                overall coverage area of the beams. Subsequently, from the
+number of beamforming vectors in the codebook. If x is the           downsampled power vector, we selected the beam index with
+complex symbol transmitted by the BS using a beamforming             the maximum received power to obtain the updated optimal
+vector f ∈ F, the received signal by UE in the downlink is           beam for a specific sample.
+given by
+                         y = hH fx + n,                        (1)      1) Camera data: The dataset consists of image data col-
+                                                                     lected during both daytime and nighttime. To ensure stable
+where h ∈ CN ×1 is the complex channel vector, (·)H de-             performance across various environmental conditions, this
+notes the Hermitian transpose operation, and n ∼ Nc 0, σ 2           study utilizes four sensor modalities including camera, Li-
+represents complex normally distributed noise.                       DAR, radar, and GPS. Since LiDAR, radar, and GPS data
+                                                                     are unaffected by brightness variations, they help maintain
+B. Problem Formulation                                               overall model stability. However, image data may have lower
+                                                                     visibility in dark environments, making it more challenging to
+  The task of beam prediction can be defined as determining          identify vehicle positions, backgrounds, and objects compared
+the optimal beamforming vector f∗ out of candidate beams in          to daytime images. Therefore, a preprocessing step was ap-
+the codebook F, such that the received signal power is max-          plied to adjust the brightness of nighttime images to further
+imized. Mathematically, we can express the beam selection            enhance model robustness and improve prediction accuracy.
+problem as                                                           For illustration, Fig. 1 presents an original daytime image, an
+                     f∗ = argmax ∥hH f∥22 ,                    (2)   original nighttime image, and an enhanced nighttime image.
+                             f∈F
+                                                                        2) LiDAR data: The LiDAR sensor generates an average
+where h is the complex channel vector, (·)H denotes the
+                                                                     of over 16,000 3D points per scan, presenting challenges in
+Hermitian transpose operation, and f is a beamforming vector.
+                                                                     training due to the extensive data size and computational costs.
+   In this paper, instead of relying on the explicit channel
+                                                                     To address this, two preprocessing methods were applied to
+information, which is hard to acquire, we target designing a
+                                                                     reduce the size of the point cloud data and increase model
+model to predict the optimal beam based solely on the sensor
+                                                                     training speed. Firstly, to focus on the data points of moving
+data. The model is developed to learn a prediction function fΘ
+                                                                     vehicles, we removed points corresponding to backgrounds
+that utilizes the available sensor data to predict a candidate
+                                                                     and buildings. This step eliminates data points related to fixed
+beam f̂ ∈ F that maximizes the received power. Then, the
+                                                                     buildings and objects that could block the line-of-sight (LoS)
+well-designed prediction function can be formally written as
+                                                                     between the BS and UE, thereby reducing complexity and bias
+                   ∗
+                  fΘ = argmax P(f̂ = f∗ |S),                   (3)   during model training. The second method involved field-of-
+                            fΘ                                       view (FoV) calibration. This process involves converting the
+where S is the sensor data collected by the system and f∗ is         LiDAR data into images and then projecting and trimming
+the optimal beamforming vector defined by (2).                       the BS’s bird’s-eye-view (BEV). This step effectively removes
+                                                                     irrelevant data, enabling the CNN-based model to better focus
+                                                                     on the useful information within the images. As a result, the
+    III. P ROPOSED M ULTI -M ODAL B EAM P REDICTION                  transformer blocks can learn the relationships between images
+                        M ODEL                                       more effectively.
+
+A. Data Preprocessing                                                   3) Radar data: The radar sensor provides information on
+  We used the DeepSense 6G dataset, which includes multi-            the distance, angle, and speed of moving objects. Notably,
+sensor data from diverse environments and wireless com-              it offers reliable speed information of vehicles that cannot
+munication scenarios such as V2I, V2V, and drone com-                be obtained from camera or LiDAR, independent of weather
+munications, to evaluate the performance of sensing-assisted         conditions or brightness levels. The preprocessing of the radar
+beam prediction under real-world conditions. In this paper,          data is performed in two stages, as in [12]. In the first
+we utilized scenarios 32 and 33, which contain data collected        stage, 2D fast Fourier transform (FFT) is used to obtain
+using four sensors including RGB camera, LiDAR, radar and            chirp signals in the frequency domain. This process measures
+GPS in a V2I setting between a vehicle and a base station            the frequency shift of signals transmitted and reflected back,
+during daytime and nighttime, respectively. Approximately            which is then used to calculate the distance to the target. In
+7,000 data samples were used for training and evaluation,            the second stage, the velocity FFT is additionally applied to
+which is considered sufficient to ensure statistical reliability     obtain speed information, and concurrently, the angle FFT is
+and stable model performance. Several preprocessing steps            implemented to acquire angular information. Given the radar
+414                                                                       JOURNAL OF COMMUNICATIONS AND NETWORKS, VOL. 27, NO. 5, OCTOBER 2025
+
+
+
+
+                        (a)                                                    (b)                                           (c)
+Fig. 1. An example of preprocessing for camera data: (a) an original daytime image; (b) an original nighttime image; (c) an enhanced nighttime image.
+
+
+
+                               TABLE I                                               B. Proposed Model Architecture
+                      N OTATION FOR RADAR DATA .
+                                                                                        The proposed beam prediction model extracts features from
+ Notation    Description                  Notation   Description                     camera, LiDAR, and radar data by utilizing the ResNet-SE
+ A           # of radar RX antennas       ΨP         Preprocessing function
+                                                                                     blocks, which are designed by adding SE network to the
+ S           # of samples per chirp       HRA        Range-angle maps
+ C           # of chirps per frame        HRV        Range-velocity maps             ResNet structure after preprocessing. Specifically, ResNet34
+                                                                                     was used for camera data, while ResNet18 was used for
+                                                                                     LiDAR and radar data. By repeatedly passing through ResNet-
+                                                                                     SE blocks of varying sizes, more advanced features are ex-
+                                                                                     tracted.
+                                                                                        As data passes through each ResNet-SE block, it is pro-
+                                                                                     cessed by a newly designed block named PIformer that learns
+                                                                                     the relationships between the data. This process is performed
+                                                                                     sequentially four times, with the input size of the PIformer
+                                                                                     block gradually increasing to 64, 128, 256, and 512, respec-
+                                                                                     tively. Unlike existing self-attention-based transformers, PI-
+                                                                                     former utilizes pooling layers and Inception mixers to improve
+Fig. 2. The radar processing procedure.                                              both performance and complexity.
+                                                                                        After passing the final ResNet-SE block, the data is pro-
+                                                                                     cessed through a pooling layer and a reshape layer to transform
+data X ∈ CA×S ×C , the velocity FFT can be written as
+                                                                                     the 5B × 512 × 8 × 8 pixel input into a B × 5 × 512
+                                      A
+                                      X                                              vector. Here, B is the batch size. The three output vectors
+               HRV = ΨPRV (X) =              |F2D (Xa,:,: )| .           (4)         and the B × 2 × 512 vector corresponding to the GPS data are
+                                      a=1                                            concatenated in the channel axis direction and then summed.
+The angle FFT can be written as                                                      The model then predicts the optimal beam index using a multi-
+                                                                                     layer perceptron (MLP) consisting of three layers with 256,
+                                      C
+                                      X                                              128, and 64 nodes respectively. The overall structure of the
+               HRA = ΨPRA (X) =              |F2D (X:,:,c )| .           (5)
+                                                                                     proposed model is shown in Fig. 3.
+                                      c=1
+                                                                                        1) ResNet-SE block: Before applying the preprocessed
+The final preprocessing output of radar signals is generated in                      camera, LiDAR, and radar data of size B × C × 64 × 64 to the
+the concatenated form of range-angle maps and range-velocity                         ResNet-SE block, they are transformed to 5B × C × 64 × 64
+maps as follows.                                                                     through a stack and reshape layer. Here, the batch size B
+                       YRadar = {HRA , HRV }.                            (6)         is set to 8, and channel sizes C for the camera, LiDAR,
+                                                                                     and radar data are 3, 1, and 2, respectively. The resized data
+For ease of exposition, we summarize the notation for the radar                      goes through convolutional layer, batch normalization, ReLU
+data in Table I.                                                                     activation function, and max-pooling layer sequentially, just
+   4) GPS data: The GPS data provides location information                           like the original ResNet structure, resulting in a size change
+corresponding to the latitude and longitude of both the BS and                       to 5B × 64 × 64 × 64.
+UE. For selecting the optimal beam, relative positional infor-                          The camera data is applied to the ResNet34-SE structure,
+mation, rather than absolute locations, is crucial. Therefore,                       while LiDAR and radar data are applied to the ResNet18-
+each angle is calculated using the relative positions between                        SE structure to extract features. The ResNet18-SE comprises
+the BS and UE. To facilitate this, the magnitude of the relative                     four blocks, each containing the same structure repeated twice,
+positional information was first normalized. Additionally, since                     whereas the ResNet34-SE consists of blocks with the same
+the correspondence between the angle information and beam                            structures repeated 3, 4, 6, and 3 times, respectively, as shown
+indices varies for each scenario, a calibration was performed                        in Table II. Both ResNet18-SE and ResNet34-SE were used
+to adjust this relationship.                                                         for feature extraction, excluding the final prediction.
+YEO et al.: MULTI-MODAL SENSING-ASSISTED BEAM PREDICTION ...                                                                          415
+
+
+
+
+Fig. 3. The architecture of the proposed beam prediction model.
+
+
+
+                                                                                               TABLE II
+                                                                     C ONFIGURATION OF R ES N ET 18-SE AND R ES N ET 34-SE BLOCKS .
+
+                                                                         Type        ResNet18-SE block       ResNet34-SE block
+                                                                                                                      
+                                                                                       3 × 3, 64                3 × 3, 64
+                                                                      Subblock 1                  ×2                       ×3
+                                                                                       3 × 3, 64                3 × 3, 64
+                                                                                                                       
+                                                                                       3 × 3, 128              3 × 3, 128
+                                                                      Subblock 2                   ×2                       ×4
+                                                                                       3 × 3, 128              3 × 3, 128
+                                                                                                                       
+                                                                                       3 × 3, 256              3 × 3, 256
+                                                                      Subblock 3                   ×2                       ×6
+                                                                                       3 × 3, 256              3 × 3, 256
+                                                                                                                       
+                                                                                       3 × 3, 512              3 × 3, 512
+                                                                      Subblock 4                   ×2                       ×3
+                                                                                       3 × 3, 512              3 × 3, 512
+
+
+
+                                                                  blocks, and the inception mixer [9] structure in the subse-
+                                                                  quent 6 subblocks. Replacing the self-attention layer in the
+                                                                  traditional transformer architecture with pooling layers allows
+                                                                  for more efficient feature extraction with significantly fewer
+                                                                  parameters, as pooling does not require learnable weights.
+                                                                  The inception mixer overcomes the limitations of traditional
+                                                                  transformers in extracting high-frequency features by sep-
+                                                                  arating and capturing high- and low-frequency components
+                                                                  within the image data. It consists of subblocks for high-
+Fig. 4. The structure of ResNet34-SE block1 for camera data.      frequency extraction, subblocks for low-frequency extraction,
+                                                                  and fusion subblocks for integration. Additionally, an attention
+                                                                  layer combining depth-wise convolution (DwConv) and multi-
+   Here, the ResNet-SE block is an enhancement to the original    head self-attention (MSA) is used for effective feature ex-
+ResNet structure, incorporating an SE network in the middle,      traction. This PIformer design enhances feature representation
+as shown in Fig. 4. The SE network focuses on inter-channel       while maintaining high computational efficiency, reducing the
+interactions to improve image classification performance. It      number of parameters compared to conventional transformer-
+computes and reallocates channel weights through a squeeze        based architectures.
+stage, which summarizes the entire information of the feature        For camera, LiDAR, and radar data, the feature maps of
+map, and an excitation stage, which scales the significance of    size 5B × 64 × 64 × 64 outputted from the ResNet-SE block
+each summarized feature map.                                      are transformed to B × 5 × 64 × 8 × 8 through average-pooling
+   2) PIformer block: In this paper, we propose PIformer,         and reshape layer. Three feature maps for camera, LiDAR,
+composed of 8 subblocks, to capture global features consid-       and radar data are combined into one feature map of size
+ering the interactions between each modality when extracting      B ×15×64×8×8 through a concatenation layer, and reshaped
+features from multi-modal data. Unlike traditional transformer    to B × 960 × 64. The GPS data is then concatenated to create
+models that use self-attention, the proposed PIformer utilizes    a feature map of size B × 962 × 64. These feature maps of the
+the pooling layers [8] structure in the first and second sub-     four types of data are added to positional embedding to provide
+416                                                           JOURNAL OF COMMUNICATIONS AND NETWORKS, VOL. 27, NO. 5, OCTOBER 2025
+
+
+
+sequence information and pass through a dropout layer to
+prevent overfitting and enhance the generalization performance
+of the model, before being delivered to the PIformer.
+   The output of the PIformer is passed through a layer
+normalization, and then the data is split in the order it was
+concatenated during the embedding process, and reshaped to
+match the input size. To ensure that the input size remains
+the same, reshape and interpolation (Interp) layers were ap-
+plied. The Interp layer, utilized for image resizing, performs
+interpolation based on surrounding pixel values to compute
+new pixel values. In this study, bilinear interpolation was
+employed, which uses the values of the surrounding four pixels
+to calculate the new pixel value. It retrieves the surrounding
+pixel values from the image at the given coordinates and
+uses them to compute the value of the new coordinates.
+Additionally, a scale factor, which is the ratio used to resize
+the data, is adjusted to 8, 4, 2, and 1 for each block, resulting
+in an image size increase of 8, 4, 2, and 1 times, respectively.
+Subsequently, the outputs of the PIformer are added to the
+feature map used as input and passed to the next ResNet-SE
+block. The entire structure of the PIformer block proposed in
+this paper is shown in Fig. 5.
+
+
+              IV. E XPERIMENTS AND R ESULTS
+A. Training and Optimization
+   We applied label smoothing to one-hot encoding to enhance
+the Top-K beam prediction performance. For a one-hot vector
+of 64 beams, the optimal beam is placed at the peak of a
+Gaussian distribution, and values corresponding to the Gaus-
+sian distribution are set for five beam positions on each side
+of this center, while the rest are set to zero. Furthermore, the
+dataset has an issue of data imbalance, as the proportion of
+beams in the labels is not uniform. To address this, we applied
+focal loss [13]. The focal loss is defined as the standard cross
+entropy criterion multiplied by a factor (1 − pt )γ as follows:     Fig. 5. The structure of PIformer block.
+                                      γ
+                F L(pt ) = −(1 − pt ) log(pt ),              (7)
+where pt represents the probability of the ground-truth class,      B. Performance Metrics and Results
+and γ is an adjustable focusing parameter. Setting γ greater           For performance evaluation, we chose the prediction ac-
+than 0 reduces the relative loss for well-classified examples       curacy for the Top-K beams and the DBA-score as perfor-
+(where pt is greater than 0.5), thus placing more emphasis on       mance metrics, demonstrating the superiority of our proposed
+hard, misclassified examples. In this paper, we set γ to 2.         model compared to the SOTA model. Additionally, to verify
+   We trained the proposed model for 150 epochs with a batch        the contribution of each proposed approach to performance
+size of 8 using the AdamW optimizer. When training the              improvement, we conducted an ablation study.
+proposed model using the learning rate scheduler from [5], it          We visualized the relationship between the beams predicted
+was observed that the loss did not converge as shown in Fig. 7.     by the model and the actual ground truth beams using a
+To address this issue, a new scheduler was applied. In order        confusion matrix and heat map, as illustrated in Fig. 9. The
+to ensure stable convergence of the learning and to prevent         main diagonal represents correctly classified predictions, while
+overfitting, we utilized exponential moving average (EMA).          the off-diagonal elements represent misclassified predictions.
+Additionally, to derive the optimal convergence value, we           All four models exhibit a distribution predominantly along
+utilized the whale shaped learning rate designed by extracting      the main diagonal, indicating accurate predictions for the
+only one cycle from the cosine annealing warmup restart [14].       majority of the 64 beams. Additionally, the sparse distribution
+This method involves increasing the learning rate from 0 to         of values for beam indices above 50 indicates class imbalance.
+10−3 over 20 epochs, followed by a gradual decrease to 0 over       This observation suggests that improving class balance could
+the next 130 epochs. The learning rate schedulers used in [5]       further enhance the model’s performance. Consideration of
+and in this paper are shown in Fig. 8.                              these factors could lead to performance improvements when
+YEO et al.: MULTI-MODAL SENSING-ASSISTED BEAM PREDICTION ...                                                                                    417
+
+
+
+
+                                                                                                           (a)
+
+
+
+
+                                                                                                           (b)
+                                                                     Fig. 8. Learning rate schedulers: (a) Cyclic cosine decay learning rate in [5];
+                                                                     (b) Whale shaped learning rate.
+
+
+
+
+Fig. 6. The structure of inception mixer.
+                                                                                        (a)                                   (b)
+
+
+
+
+                                                                                        (c)                                   (d)
+                                                                     Fig. 9. The confusion matrices for predicted and optimal beams: (a) Reference
+                                                                     [5]; (b) Proposed; (c) Only ResNet-SE; (d) Only PIformer.
+
+
+
+                                                                     where L is the total number of samples in the test dataset, m∗
+                                                                     is index of the optimal beam, 1{·} is a function that returns one
+                                                                     if satisfies the condition {·}.
+                                                                        We conducted performance evaluations for scenarios 32
+Fig. 7. The training MSE loss versus epochs.                         and 33, considering cases where K = 1, 2, 3. As shown in
+                                                                     Table III, the accuracy of our proposed model surpassed that
+                                                                     of the SOTA model in both scenarios. Additionally, through
+refining the model.
+                                                                     an ablation study, we were able to ascertain that the two
+   Top-K accuracy refers to the proportion of instances where        improved structures in our proposed model, the ResNet-SE and
+the actual optimal beam is included among the Top-K can-             PIformer blocks, each have a significant impact on the high
+didate beams predicted by the model. Top-K accuracy of the           beam prediction accuracy of the proposed model. Furthermore,
+model can be written as                                              it was observed that using these two structures together yields
+                                        L   K                        even greater effectiveness. In Fig. 10, we present the Top-K
+                                    1 XX
+           Top-K accuracy =              1{m̂∗ =m∗ } ,         (8)   accuracy of the four models for scenarios 32 and 33.
+                                    L        l,k l
+                                       l=1 k=1                          Another evaluation metric for Top-K beam prediction, the
+418                                                                                 JOURNAL OF COMMUNICATIONS AND NETWORKS, VOL. 27, NO. 5, OCTOBER 2025
+
+
+
+                            TABLE III                                                                                 TABLE IV
+    C OMPARISON OF T OP -K BEAM PREDICTION ACCURACY AMONG                                  C OMPARISON OF T OP -3 BEAM DBA- SCORES AMONG REFERENCE [5],
+ REFERENCE [5], PROPOSED , ONLY R ES N ET-SE, AND ONLY PI FORMER .                               PROPOSED , ONLY R ES N ET-SE, AND ONLY PI FORMER .
+
+
+                              Scenario 32                         Scenario 33                Model              Scenario 32     Scenario 33   Average
+ Model
+                      Top-1     Top-2          Top-3      Top-1     Top-2       Top-3
+                                                                                             Reference [5]         0.83            0.81        0.82
+ Reference [5]         0.52      0.64          0.80       0.32       0.64       0.68
+                                                                                             Proposed              1.00            1.00        1.00
+ Proposed              1.00      1.00          1.00       1.00       1.00       1.00
+                                                                                             Only ResNet-SE        0.88            0.90        0.89
+ Only ResNet-SE        0.56      0.76          0.80       0.60       0.76       0.84
+                                                                                             Only PIformer         0.99            1.00        0.99
+ Only PIformer         0.92      1.00          1.00       1.00       1.00       1.00
+
+
+                                                                                                                      TABLE V
+                                                                                             C OMPARISON OF MODEL COMPLEXITY AMONG REFERENCE [5],
+                                                                                                 PROPOSED , ONLY R ES N ET-SE, AND ONLY PI FORMER .
+
+
+                                                                                          Model               Parameters      Training Time   Test Time
+
+                                                                                          Reference [5]       78,422,528       0.0381 sec     0.0363 sec
+                                                                                          Proposed            74,472,152       0.0237 sec     0.0302 sec
+                                                                                          Only ResNet-SE      78,753,792       0.0410 sec     0.0361 sec
+                                                                                          Only PIformer       74,140,888       0.0230 sec     0.0359 sec
+
+                                         (a)
+                                                                                         of the two improved structures in our proposed model, the
+                                                                                         ResNet-SE and PIformer blocks, in terms of the DBA-score.
+                                                                                            As confirmed through the two performance metrics previ-
+                                                                                         ously, our proposed model demonstrated superior performance
+                                                                                         to the SOTA model in both Top-3 prediction accuracy and
+                                                                                         DBA-score. To further assess the computational efficiency
+                                                                                         of our model, we compared its complexity with that of the
+                                                                                         SOTA model by analyzing the number of trainable parameters,
+                                                                                         training time, and testing time. Table V presents the results of
+                                                                                         this comparison. Our proposed model achieves a 5% reduction
+                                                                                         in the number of parameters while also decreasing training
+                                         (b)
+                                                                                         and testing times by 38% and 1.7%, respectively. Notably, we
+                                                                                         observed a significant decrease in complexity when replacing
+Fig. 10. Top-K Beam Accuracy: (a) Scenarios 32; (b) Scenarios 33.
+                                                                                         the transformer block in the existing model with our proposed
+                                                                                         PIformer structure.
+DBA-score, is introduced to evaluate the distance between the                               For an additional comparison, we conducted additional
+predicted beams and the actual optimal beam. The DBA-score                               experiments not only with [5] but also with [4], as summarized
+is a performance evaluation metric used in competitions to                               in Table VI. Given that [4] is a model that uses camera and
+assess beam prediction accuracy. It is defined as follows:                               GPS data, the proposed model was also tested using only
+                                                                                         camera and GPS data as input. The experimental results show
+                                                      K
+                                               1 X                                       that the proposed model achieved higher performance than [4]
+                       DBA-score =                 Yk .                            (9)   under the same input conditions. However, the performance
+                                               K
+                                                   k=1                                   was slightly lower than when using four types of sensor data,
+Here, Yk is defined as                                                                   as shown in Table III. This indicates that utilizing four types
+                                                                                     of sensor data provides richer information, enabling the model
+                  L
+                 1X                                ŷl,k′ − yl                           to better learn complex beam patterns and improve prediction
+      Yk = 1 −              min min                              , 1 .        (10)   accuracy.
+                 L         1≤k′ ≤k                        ∆
+                     l=1
+
+where yl and ŷl,k′ are ground-truth beam index and the
+predicted beam index of sample l, respectively. ∆ is used                                                      V. C ONCLUSION
+as a normalization factor, and we set ∆ = 5. As shown in                                    In this paper, we proposed a new deep learning model
+Table IV, the DBA-score of our proposed model surpassed                                  that predicts the optimal beam using multi-modal sensor data
+that of the SOTA model in both scenarios 32 and 33. The                                  instead of in-band wireless signals. To improve both prediction
+results of the ablation study also confirmed the effectiveness                           accuracy and model complexity, we enhanced the traditional
+YEO et al.: MULTI-MODAL SENSING-ASSISTED BEAM PREDICTION ...                                                                                             419
+
+
+
+                            TABLE VI                                                                    Yerin Yeo received the B.S. degree in Bigdata
+  C OMPARISON OF T OP -K BEAM PREDICTION ACCURACY USING IMAGE                                           Engineering from Soonchunhyang University, Asan,
+       AND GPS DATA BETWEEN REFERENCE [4] AND PROPOSED .                                                South Korea, in 2023, and the M.S. degree in Ar-
+                                                                                                        tificial Intelligence from Sejong University, Seoul,
+                                                                                                        South Korea, in 2025. She is currently a Ph.D.
+                           Scenario 32                   Scenario 33                                    student in the Department of Convergence Engineer-
+ Model
+                   Top-1     Top-2       Top-3   Top-1     Top-2       Top-3                            ing for Artificial Intelligence at Sejong University.
+                                                                                                        Her research interests include intelligent wireless
+ Reference [4]      0.48      0.68       0.76    0.32       0.60       0.72                             communication systems, multi-modal learning, and
+                                                                                                        semantic communications. She received the Best
+ Proposed           0.88      0.96       0.96    0.88       0.92       1.00                             Paper Award at the KICS Winter Conference in 2023
+                                                                               and 2024.
+
+
+ResNet structure by adding an SE network and redesigned
+the transformer structure by combining pooling layers and
+Inception mixers. Experimental results show that our proposed
+model increased the DBA-score by about 22% compared to                                                   Junghyun Kim received the B.S., M.S., and Ph.D.
+the SOTA model, and reduced the training time by 38% and                                                 degrees in the Department of Electrical and Elec-
+testing time by 1.7%.                                                                                    tronic Engineering from Yonsei University, South
+                                                                                                         Korea, in 2006, 2008, and 2017, respectively. From
+   The proposed model demonstrated improved computational                                                2010 to 2013, he was an Engineer with Electronics
+efficiency, enabling real-time inference and stable performance                                          and Telecommunications Research Institute (ETRI),
+in large-scale environments. Additionally, the model can be                                              Daejeon, South Korea. From 2017 to 2019, he was
+                                                                                                         a Senior Engineer with Samsung Research, Seoul,
+flexibly adjusted depending on the combination of available                                              South Korea. He is currently an Assistant Profes-
+sensor modalities, allowing simplified or customized versions                                            sor with the Department of Artificial Intelligence
+to be constructed for different deployment scenarios. To en-                                             and Data Science, Sejong University, Seoul, South
+                                                                               Korea. Prior to joining Sejong University, he was a Faculty Member with
+hance the model’s generalization and robustness, future re-                    Soonchunhyang University, Asan, South Korea, from 2019 to 2022. His
+search will consider additional scenarios from the DeepSense                   research interests include intelligent wireless communication systems, post-
+6G dataset, which reflects diverse real-world conditions and                   quantum cryptography, drug discovery and development, and graph theory.
+complex wireless environments.
+
+                              R EFERENCES
+ [1] G. Charan et al., “Multi-Modal Beam Prediction Challenge 2022:
+     Towards Generalization,” 2022, arXiv:2209.07519.                                                   Jihyung Kim received the Ph.D. degree from the
+ [2] J. Morais, A. Behboodi, H. Pezeshki, and A. Alkhateeb, “DeepSense 6G:                              Department of Electrical and Electronic Engineer-
+     A Large-Scale Real-World Multi-Modal Sensing and Communication                                     ing, Yonsei University, Seoul, Republic of Korea,
+     Dataset,” IEEE Comm. Mag., vol. 61, no. 9, pp. 122–128, 2023.                                      in 2007. Since 2007, he has been with the Elec-
+ [3] J. Morais, A. Behboodi, H. Pezeshki, and A. Alkhateeb, “Position Aided                             tronics and Telecommunications Research Institute,
+     Beam Prediction in the Real World: How Useful GPS Locations Actually                               Daejeon, Republic of Korea, where he is currently
+     Are?,” 2022, arXiv:2205.09054.                                                                     working as a Principle Researcher. His research
+ [4] G. Charan, T. Osman, A. Hredzak, N. Thawdar, and A. Alkhateeb,                                     interests include AI and RIS for 5G/6G mobile
+     “Vision-Position Multi-Modal Beam Prediction using Real Millimeter                                 communication.
+     Wave Datasets,” in Proc. IEEE WCNC, 2022.
+ [5] Y. Tian et al., “Multimodal Transformers for Wireless Communications:
+     A Case Study in Beam Prediction,” 2023, arXiv:2309.11811.
+ [6] K. Chitta et al., “TransFuser: Imitation With Transformer-Based Sensor
+     Fusion for Autonomous Driving,” IEEE Trans. Pattern Anal. Mach.
+     Intell., vol. 45, no. 11, pp. 12878–12895, 2022.
+ [7] J. Hu, L. Shen, and G. Sun, “Squeeze-and-Excitation Networks,” in Proc.
+     IEEE/CVF CVPR, 2018.
+                                                                                                          Junhwan Lee received a Ph.D. degree in Infor-
+ [8] W. Yu et al., “Metaformer is Actually What You Need for Vision,” in
+                                                                                                          mation & Computer Science from Keio University,
+     Proc. IEEE/CVF CVPR, 2022.
+                                                                                                          Yokohama, Japan in 2009. He was a project research
+ [9] C. Si et al., “Inception Transformer,” in Proc. NeurIPS, 2022.
+                                                                                                          associate at Keio University from 2005 to 2006. He
+[10] A. Vaswani et al., “Attention Is All You Need,” in Proc. NeurIPS, 2017.
+                                                                                                          has been working at ETRI, Daejeon, Korea since
+[11] A. Dosovitskiy et al., “An Image is Worth 16x16 Words: Transformers
+                                                                                                          2000; 3GPP standardization more than 10 years.
+     for Image Recognition at Scale,” in Proc. ICLR, 2021.
+                                                                                                          Currently, he is a Section Director of the Spa-
+[12] U. Demirhan and A. Alkhateeb, “Radar Aided 6G Beam Prediction:
+                                                                                                          tial Wireless Transmission Research Section of the
+     Deep Learning Algorithms and Real-World Demonstration,” in Proc.
+                                                                                                          Satellite Communication Research Division, where
+     IEEE WCNC, 2022.
+                                                                                                          he covers aerial communications like UAS, UAM,
+[13] T.-Y. Lin, P. Goyal, R. Girshick, K. He, and P. Dollár, “Focal Loss
+                                                                                                          and up to LEO satellite communications. He also
+     for Dense Object Detection,” IEEE Trans. Pattern Anal. Mach. Intell.,
+                                                                               serves as the Deputy Team Leader of Strategy & Global Collaboration of the
+     vol. 42, no. 2, pp. 318–327, 2018.
+                                                                               6G Forum. Through his global activities, he has participated in international
+[14] I. Loshchilov and F. Hutter, “SGDR: Stochastic Gradient Descent with
+                                                                               collaborative projects such as KR-EU, KR-JP, KR-CN, KR-FI. With respect to
+     Restarts,” 2016, arXiv:1608.03983.
+                                                                               research topics in digital and wireless communication systems, his key areas
+                                                                               of interest particularly include physical layer design issues in LEO satellite
+                                                                               communications. Additionally, he continues to make efforts to establish global
+                                                                               joint projects with neighboring countries to promote and advance 5G/6G R&D
+                                                                               activities.
+
