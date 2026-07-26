@@ -306,14 +306,14 @@ The evaluation is organized around three questions. First, we measure whether pr
 
 Fig.~\ref{fig:ablation_topk} and Table~\ref{tab:ablation_results} compare the four trained variants under the same fixed evaluation partition. The proxy-only branch reaches 60.32\% Top-1 accuracy without measured CSI, which confirms that the lifted position record contains useful beam-direction structure. Image-only inference reaches 85.43\%, establishing visual context as the stronger standalone cue in this scenario.
 
-\begin{figure}[H]
+\begin{figure}[!t]
 \centering
 \includegraphics[width=\columnwidth]{figures/results_ablation_topk.png}
 \caption{Ablation of the four implemented input configurations. The image--proxy model gives the strongest best-observed result across all three candidate-list sizes.}
 \label{fig:ablation_topk}
 \end{figure}
 
-\begin{table}[H]
+\begin{table}[!t]
 \caption{Trained Component Ablation on the Fixed Evaluation Partition}
 \label{tab:ablation_results}
 \centering
@@ -336,7 +336,7 @@ Image--proxy fusion provides the best observed candidate ranking, with 86.57\% T
 
 Table~\ref{tab:feature_suppression} applies post-hoc interventions to the strongest image--proxy checkpoint. Complete proxy removal is the most damaging condition, reducing Top-1 by 78.05 points, while replacing the image with a black frame causes a 41.97-point loss. By contrast, the NLOS-like perturbation reduces Top-1 by only 2.46 points. The model therefore tolerates moderate proxy displacement but not an unavailable proxy embedding.
 
-\begin{table}[H]
+\begin{table}[!t]
 \caption{Feature-Group Suppression Sensitivity of the Image--Proxy Predictor}
 \label{tab:feature_suppression}
 \centering
@@ -357,7 +357,7 @@ Proxy precision (noise, $\sigma=0.1$) & 64.53 & 22.04 & 74.5\% \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
+\begin{figure}[!t]
     \centering
     \includegraphics[width=\columnwidth]{figures/results_candidate_reliability.png}
     \caption{Candidate-list reliability of the image--proxy predictor. The miss probability decreases from 13.43\% at $k=1$ to 0.35\% at $k=3$ and 0.09\% at $k=5$.}
@@ -370,7 +370,7 @@ Fig.~\ref{fig:reliability_panel} reinforces this interpretation. The fusion head
 
 Table~\ref{tab:stress_results} reports deterministic test-time perturbations: black image, 25\% brightness, zeroed proxy, synthetic NLOS-like proxy shift, and Gaussian proxy noise. These controlled cases are intended to diagnose failure modes; they should not be interpreted as substitutes for measured blockage, NLOS, or sensor-failure datasets.
 
-\begin{table}[H]
+\begin{table}[!t]
 \caption{Top-1 Accuracy Under Controlled Test-Time Perturbations}
 \label{tab:stress_results}
 \centering
@@ -391,7 +391,7 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[H]
+\begin{figure}[!t]
     \centering
     \includegraphics[width=\columnwidth]{figures/results_robustness_heatmap.png}
     \caption{Controlled input-stress diagnostics. Fusion helps on clean input but can trail the stronger unimodal fallback when one modality is corrupted or unavailable.}
@@ -412,14 +412,14 @@ We use performance-based group Shapley values to explain image and proxy contrib
 \end{equation}
 Unlike pixel saliency, this diagnostic attributes complete sensing branches and is reproducible from full-partition ablation scores.
 
-\begin{figure}[H]
+\begin{figure}[!t]
     \centering
     \includegraphics[width=\columnwidth]{figures/xai_global_group_shapley.png}
     \caption{Global group-Shapley decomposition of clean Top-1 accuracy. Image and proxy contribute 54.28 and 29.17 percentage points beyond chance, respectively, recovering the 86.57\% joint prediction.}
     \label{fig:xai_global}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[!t]
     \centering
     \includegraphics[width=\columnwidth]{figures/xai_conditioned_attribution_shift.png}
     \caption{Conditioned group-Shapley attribution under input stress. Invalid proxy values can receive negative attribution and drive the fusion head away from image-supported decisions.}
@@ -437,7 +437,6 @@ Top-$k$ accuracy has a direct beam-management interpretation: Top-3 examines onl
 
 The drift audit and ablation results should be interpreted within four boundaries. First, all results use one real-world scenario, one partition, and one pseudorandom seed; cross-site, cross-weather, trajectory-disjoint, and repeated-seed generalization remain unmeasured. Second, because best checkpoints are reported from a fixed-partition sweep, the values are model-development evidence; a definitive study should select checkpoints only on a training-held validation set and evaluate the test partition once. Third, the perturbations are synthetic diagnostics, not a distribution of naturally collected camera or radio faults. Fourth, group-Shapley values are functional model-reliance attributions, not causal effects of physical sensors. These limitations do not invalidate the comparison, but they prevent claims of statistical superiority or deployment readiness.
 \FloatBarrier
-\clearpage
 \section{Conclusion}
 \label{sec:conclusion}
 
