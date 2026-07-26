@@ -15,6 +15,8 @@
 \usepackage{microtype}
 \setlength{\textfloatsep}{5pt plus 1pt minus 2pt}
 \setlength{\floatsep}{4pt plus 1pt minus 1pt}
+\setlength{\dbltextfloatsep}{5pt plus 1pt minus 2pt}
+\setlength{\dblfloatsep}{4pt plus 1pt minus 1pt}
 \setlength{\intextsep}{5pt plus 1pt minus 2pt}
 \setlength{\abovecaptionskip}{2pt}
 \setlength{\belowcaptionskip}{-4pt}
@@ -302,11 +304,11 @@ Top-1 measures exact beam selection, whereas Top-3 and Top-5 quantify the probab
 \section{Results and Discussion}
 \label{sec:results}
 
-The evaluation is organized around three questions. First, we measure whether proxy-channel lifting improves the strongest single modality under clean test inputs. Second, we test whether the fused model remains reliable when one sensing stream is degraded or unavailable. Third, we use group-level attribution to identify whether the observed gains come from complementary information or from over-reliance on a fragile branch. This structure separates headline accuracy from operational robustness, which is essential for beam management in mobile UAV links.
+The evaluation is organized around three technically distinct questions. First, we quantify whether the deterministic proxy-channel lifting adds information beyond the strongest unimodal visual baseline under clean synchronized inputs. Second, we examine the stability of the learned decision rule when one sensing stream is corrupted, attenuated, or unavailable at test time. Third, we use modality-level attribution to determine whether the measured gain reflects complementary evidence or a brittle dependence on one branch. This separation is important because beam management is not only a classification problem: the predictor must also provide a reliable candidate set when the sensing stack is imperfect.
 
 \subsection{Ablation of the Input Representations}
 
-Fig.~\ref{fig:ablation_topk} and Table~\ref{tab:ablation_results} compare the four trained variants under the same fixed evaluation partition. The proxy-only branch reaches 60.32\% Top-1 accuracy without measured CSI, which confirms that the lifted position record contains useful beam-direction structure. Image-only inference reaches 85.43\%, establishing visual context as the stronger standalone cue in this scenario.
+Fig.~\ref{fig:ablation_topk} and Table~\ref{tab:ablation_results} compare the four trained variants under the same fixed evaluation partition. The proxy-only branch reaches 60.32\% Top-1 accuracy without measured CSI, showing that the lifted position record contains nontrivial range--angle information for the 32-beam codebook. Image-only inference reaches 85.43\%, indicating that the RGB frame captures stronger scene-conditioned cues such as relative UAV location, road geometry, and obstacle context. The comparison therefore evaluates fusion against a strong visual baseline rather than against a weak auxiliary modality.
 
 \begin{figure}[!t]
 \centering
@@ -334,9 +336,9 @@ Full fusion & None & 86.39 & 0.18 & 99.30 & 99.82 \\
 \end{tabular}
 \end{table}
 
-Image--proxy fusion provides the best observed candidate ranking, with 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. In practical terms, a three-candidate shortlist misses the correct beam in only about four of the 1,139 test samples. Adding the explicit geometry branch does not improve the best fusion result: Top-1 decreases by 0.18 points and Top-3 by 0.35 points. This small difference is not a statistical claim because only one seeded run is available. It is, however, consistent with the drift audit: the proxy already encodes range and direction, whereas the added motion terms include the most shifted variables.
+Image--proxy fusion provides the best observed candidate ranking, with 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. In practical terms, a three-candidate shortlist misses the correct beam in only about four of the 1,139 test samples. Adding the explicit geometry branch does not improve the best fusion result: Top-1 decreases by 0.18 points and Top-3 by 0.35 points. This difference is too small to support a statistical superiority claim from a single seeded run, but it is methodologically informative. The proxy already includes range, bearing, attenuation-inspired, and phase-inspired coordinates, whereas the additional motion terms contain the largest train--test shifts. The result therefore suggests redundancy, and possibly mild split-specific overfitting, rather than a lack of value for geometry in general.
 
-Table~\ref{tab:feature_suppression} applies post-hoc interventions to the strongest image--proxy checkpoint. Complete proxy removal is the most damaging condition, reducing Top-1 by 78.05 points, while replacing the image with a black frame causes a 41.97-point loss. By contrast, the NLOS-like perturbation reduces Top-1 by only 2.46 points. The model therefore tolerates moderate proxy displacement but not an unavailable proxy embedding.
+Table~\ref{tab:feature_suppression} applies post-hoc interventions to the strongest image--proxy checkpoint. Complete proxy removal is the most damaging condition, reducing Top-1 by 78.05 points, while replacing the image with a black frame causes a 41.97-point loss. By contrast, the NLOS-like perturbation reduces Top-1 by only 2.46 points. This indicates that the fusion head has learned a structured dependence on the proxy embedding rather than a generic missing-modality behavior. The retained-accuracy column is therefore reported to distinguish graceful degradation from catastrophic feature absence.
 
 \begin{table}[!t]
 \caption{Feature-Group Suppression Sensitivity of the Image--Proxy Predictor}
@@ -366,11 +368,11 @@ Proxy precision (noise, $\sigma=0.1$) & 64.53 & 22.04 & 74.5\% \\
     \label{fig:reliability_panel}
 \end{figure}
 
-Fig.~\ref{fig:reliability_panel} reinforces this interpretation. The fusion head relies strongly on the proxy embedding and is poorly calibrated for its absence, even though RGB remains highly informative when trained independently. At the same time, the Top-$k$ curves support a two-stage operating mode in which the network proposes a short ordered list and the radio confirms the final beam within that list.
+Fig.~\ref{fig:reliability_panel} reinforces this interpretation. The fusion head relies strongly on the proxy embedding and is poorly calibrated for its absence, even though RGB remains highly informative when trained independently. At the same time, the Top-$k$ curves support a two-stage operating mode in which the network proposes a short ordered list and the radio confirms the final beam within that list. The gap between Top-1 and Top-3 is especially relevant for mmWave access: it shows that many remaining errors are near-misses in the learned ranking, not complete failures of spatial localization.
 
 \subsection{Controlled Input-Stress Evaluation}
 
-Table~\ref{tab:stress_results} reports deterministic test-time perturbations: black image, 25\% brightness, zeroed proxy, synthetic NLOS-like proxy shift, and Gaussian proxy noise. These controlled cases are intended to diagnose failure modes; they should not be interpreted as substitutes for measured blockage, NLOS, or sensor-failure datasets.
+Table~\ref{tab:stress_results} reports deterministic test-time perturbations: black image, 25\% brightness, zeroed proxy, synthetic NLOS-like proxy shift, and Gaussian proxy noise. These controlled cases are intended to diagnose failure modes; they should not be interpreted as substitutes for measured blockage, NLOS, or sensor-failure datasets. Their purpose is to reveal which branch the trained decision surface uses when the input manifold is intentionally violated.
 
 \begin{table}[!t]
 \caption{Top-1 Accuracy Under Controlled Test-Time Perturbations}
@@ -402,17 +404,19 @@ Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
 
 Fig.~\ref{fig:stress_panel} shows asymmetric degradation. Under a black image, fusion retains 44.60\% accuracy compared with 23.18\% for image-only inference, indicating that the proxy branch supplies useful fallback information. The reverse failure is more severe: zeroing the proxy reduces fusion to 8.52\% even though the independently trained image model remains at 85.43\%. Gaussian proxy noise lowers fusion to 64.53\%, whereas the NLOS-like shift causes only a 2.46-point loss. Static concatenation therefore does not automatically route decisions toward the healthier modality; deployment requires modality-presence indicators, reliability-aware gates, and random modality masking during training.
 
+The stress results also clarify the difference between perturbation robustness and missing-modality robustness. Small coordinate-like shifts leave the fused representation close enough to the training manifold for the image branch to compensate. A zero vector, however, is not a physically plausible proxy observation and is interpreted by the fusion head as a confident but misleading feature pattern. This failure mode is common in late-fusion networks trained only with complete modalities. A deployment-ready extension should include explicit validity flags, uncertainty-calibrated branch scores, and modality dropout so that the classifier learns to separate ``low-quality but present'' inputs from ``structurally absent'' inputs.
+
 \subsection{Explainable Multimodal Attribution Analysis}
 \label{subsec:xai}
 
-We use performance-based group Shapley values to explain image and proxy contributions over the full evaluation partition. Let $A(S)$ denote Top-1 accuracy when modality subset $S$ is available, let $\mathcal{M}=\{I,P\}$, and set the empty-coalition value to random 32-class selection, $A(\varnothing)=100/32=3.125\%$. The attribution of group $m$ is
+We use performance-based group Shapley values to explain image and proxy contributions over the full evaluation partition. This analysis is performed at the modality level, not at the pixel level, because the engineering question is whether complete sensing branches should be trusted, removed, or gated. Let $A(S)$ denote Top-1 accuracy when modality subset $S$ is available, let $\mathcal{M}=\{I,P\}$, and set the empty-coalition value to random 32-class selection, $A(\varnothing)=100/32=3.125\%$. The attribution of group $m$ is
 \begin{equation}
  \phi_m=\sum_{S\subseteq\mathcal{M}\setminus\{m\}}
  \frac{|S|!(|\mathcal{M}|-|S|-1)!}{|\mathcal{M}|!}
  \left[A(S\cup\{m\})-A(S)\right].
  \label{eq:group_shapley}
 \end{equation}
-Unlike pixel saliency, this diagnostic attributes complete sensing branches and is reproducible from full-partition ablation scores.
+Unlike pixel saliency, this diagnostic attributes complete sensing branches and is reproducible from full-partition ablation scores. It should be read as a functional attribution of the trained predictor, not as a causal decomposition of the propagation channel.
 
 \begin{figure}[!t]
     \centering
@@ -428,7 +432,7 @@ Unlike pixel saliency, this diagnostic attributes complete sensing branches and 
     \label{fig:xai_conditioned}
 \end{figure}
 
-Figs.~\ref{fig:xai_global} and~\ref{fig:xai_conditioned} assign about 65.0\% of above-chance clean performance to the image branch and 35.0\% to the proxy branch. Under a black image, image attribution contracts to 2.2 points and proxy attribution rises to 39.3 points. Under a zeroed proxy, the proxy attribution becomes $-37.6$ points, showing that an invalid branch can actively harm the fusion decision rather than being ignored. This directly motivates quality-aware or uncertainty-weighted fusion.
+Figs.~\ref{fig:xai_global} and~\ref{fig:xai_conditioned} assign about 65.0\% of above-chance clean performance to the image branch and 35.0\% to the proxy branch. Under a black image, image attribution contracts to 2.2 points and proxy attribution rises to 39.3 points, which is consistent with proxy-driven fallback. Under a zeroed proxy, the proxy attribution becomes $-37.6$ points, showing that an invalid branch can actively harm the fusion decision rather than being ignored. The explanation agrees with the controlled-stress table and provides a mechanism-level interpretation: the proposed proxy is useful when it is valid, but the present fusion head needs explicit reliability modeling before it can be considered robust to sensor absence.
 
 \FloatBarrier
 
@@ -437,14 +441,14 @@ Figs.~\ref{fig:xai_global} and~\ref{fig:xai_conditioned} assign about 65.0\% of 
 
 Top-$k$ accuracy has a direct beam-management interpretation: Top-3 examines only $3/32=9.375\%$ of the codebook while retaining the correct beam for 99.65\% of test samples, and Top-5 raises retention to 99.91\%. These values quantify candidate-set reduction only; switching latency, recovery delay, energy, and edge-device memory were not measured. The stress tests further show that unconditional concatenation is unsafe when a modality is unavailable. A practical system should therefore retain independently usable image and proxy heads, estimate branch confidence, and invoke fusion only when both inputs pass quality checks. In addition, the reported proxy gain should be interpreted as a feature-engineering result rather than a claim that position alone can replace radio measurements in arbitrary UAV deployments.
 
-The drift audit and ablation results should be interpreted within four boundaries. First, all results use one real-world scenario, one partition, and one pseudorandom seed; cross-site, cross-weather, trajectory-disjoint, and repeated-seed generalization remain unmeasured. Second, because best checkpoints are reported from a fixed-partition sweep, the values are model-development evidence; a definitive study should select checkpoints only on a training-held validation set and evaluate the test partition once. Third, the perturbations are synthetic diagnostics, not a distribution of naturally collected camera or radio faults. Fourth, group-Shapley values are functional model-reliance attributions, not causal effects of physical sensors. These limitations do not invalidate the comparison, but they prevent claims of statistical superiority or deployment readiness.
+The drift audit and ablation results should be interpreted within four boundaries. First, all results use one real-world scenario, one partition, and one pseudorandom seed; cross-site, cross-weather, trajectory-disjoint, and repeated-seed generalization remain unmeasured. Second, because best checkpoints are reported from a fixed-partition sweep, the values are model-development evidence; a definitive study should select checkpoints only on a training-held validation set and evaluate the test partition once. Third, the perturbations are synthetic diagnostics, not a distribution of naturally collected camera or radio faults. Fourth, group-Shapley values are functional model-reliance attributions, not causal effects of physical sensors. These limitations do not invalidate the comparison, but they prevent claims of statistical superiority or deployment readiness. They also define the next experimental step: evaluate the same modular predictor under trajectory-disjoint splits and naturally occurring sensing failures.
 \FloatBarrier
 \section{Conclusion}
 \label{sec:conclusion}
 
 This work developed a staged 32-beam predictor that combines EfficientNet-B3 visual features with transparent position-derived proxy-channel lifting and an optional geometry branch for real-world UAV mmWave beam selection. On the fixed DeepSense~6G Scenario~23 partition, image--proxy fusion achieved the strongest best-observed result, with 86.57\% Top-1 and 99.91\% Top-5 accuracy. The proxy improved image-only Top-1 accuracy by 1.14 percentage points, whereas the additional geometry branch did not improve the best fusion model, suggesting that the proxy lifting already captures most of the useful range-and-direction structure under this split.
 
-Beyond nominal accuracy, the drift, stress, and group-Shapley analyses show that candidate-list reliability and modality robustness must be evaluated separately. The fused model is effective when both inputs are valid, but it can fail sharply when a branch is unavailable, especially when the proxy vector is zeroed. A stronger validation stage should therefore use validation-only checkpoint selection, repeated seeds, trajectory-disjoint testing, naturally occurring sensor-loss sequences, calibrated uncertainty, and edge-platform latency/energy measurements before claiming deployment readiness.
+Beyond nominal accuracy, the drift, stress, and group-Shapley analyses show that candidate-list reliability and modality robustness must be evaluated separately. The fused model is effective when both inputs are valid, but it can fail sharply when a branch is unavailable, especially when the proxy vector is zeroed. These findings support proxy-channel lifting as a useful low-overhead complement to vision, while also identifying static concatenation as the main robustness bottleneck. A stronger validation stage should therefore use validation-only checkpoint selection, repeated seeds, trajectory-disjoint testing, naturally occurring sensor-loss sequences, calibrated uncertainty, and edge-platform latency/energy measurements before claiming deployment readiness.
 
 \balance
 \input{references}
