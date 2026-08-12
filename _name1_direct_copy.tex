@@ -1,0 +1,61 @@
+﻿! pip install tqdm
+
+from google.colab import drive
+drive.mount("/content/drive", force_remount=True)
+
+import os, ast, random, zipfile, shutil
+import numpy as np
+import pandas as pd
+from PIL import Image
+
+import torch
+import torch.nn as nn
+from torch.utils.data import Dataset, DataLoader
+import torchvision.transforms as T
+from IPython.display import display
+import timm
+
+
+def seed_everything(seed=42):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+seed_everything(42)
+
+
+class CFG:
+    # Prefer the fixed image split CSVs from the Drive folder the paper-style runs used.
+    # They already point to /content/dataset/scenario23_dev/unit1/camera_data/... images.
+    IMG_TRAIN_CSV = "/content/drive/MyDrive/scenario23_fixed_csv/scenario23_img_beam_train_fixed.csv"
+    IMG_VAL_CSV   = "/content/drive/MyDrive/scenario23_fixed_csv/scenario23_img_beam_val_fixed.csv"
+    IMG_TEST_CSV  = "/content/drive/MyDrive/scenario23_fixed_csv/scenario23_img_beam_test_fixed.csv"
+
+    IMG_TRAIN_CSV_FALLBACK = "/content/drive/MyDrive/Image beam/scenario23_img_beam_train.csv"
+    IMG_VAL_CSV_FALLBACK   = "/content/drive/MyDrive/Image beam/scenario23_img_beam_val.csv"
+    IMG_TEST_CSV_FALLBACK  = "/content/drive/MyDrive/Image beam/scenario23_img_beam_test.csv"
+
+    POS_TRAIN_CSV = "/content/drive/MyDrive/Pos beam/scenario23_pos_beam_train.csv"
+    POS_VAL_CSV   = "/content/drive/MyDrive/Pos beam/scenario23_pos_beam_val.csv"
+    POS_TEST_CSV  = "/content/drive/MyDrive/Pos beam/scenario23_pos_beam_test.csv"
+
+    # local zip copy/extract
+    ZIP_DRIVE_PATH = "/content/drive/MyDrive/scenario23_dev_w_resources.zip"
+    ZIP_LOCAL_PATH = "/content/scenario23_dev_w_resources.zip"
+
+    EXTRACT_ROOT = "/content/dataset"
+    DATA_ROOT = "/content/dataset/scenario23_dev"
+    CAMERA_DIR = "/content/dataset/scenario23_dev/unit1/camera_data"
+
+    NUM_CLASSES = 32
+    IMG_SIZE = 224
+    BATCH_SIZE = 16
+    EPOCHS = 24
+    PATIENCE = 7
+
+    DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+
+print("Device:", CFG.DEVICE)
+print("Drive zip exists:", os.path.exists(CFG.ZIP_DRIVE_PATH))

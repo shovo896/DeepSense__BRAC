@@ -132,6 +132,26 @@ This formulation imposes three constraints that guide the architecture. First, n
 \section{Proposed Multimodal Beam Prediction Framework}
 \label{sec:proposed_framework}
 
+\subsection{Proposed Model Architecture}
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.91\textwidth]{figures/Architec.png}
+    \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
+    \label{fig:architecture}
+\end{figure*}
+
+Fig.~\ref{fig:architecture} summarizes the network. The architecture is intentionally modular: each modality first learns a task-relevant representation, and fusion is applied only after the unimodal encoders have become useful beam predictors on their own. The image branch uses ImageNet-pretrained EfficientNet-B3 \cite{tan2019efficientnet}; the early stem and first block are frozen to preserve generic low-level visual filters, later blocks are fine-tuned for the UAV scene distribution, and global pooling yields a 1,536-dimensional feature.
+
+The proxy branch is a two-layer 256-unit MLP with batch normalization, GELU, and dropout; after proxy-only training, its classifier is removed and its 256-dimensional representation is retained. Image and proxy features are concatenated and mapped by a LayerNorm--MLP head to a refined 256-dimensional image--proxy representation. The optional geometry branch maps 15 inputs to a 96-dimensional embedding, which is concatenated with the refined feature before a 32-logit final classifier. During this final stage, the image--proxy network is frozen and only the geometry encoder and final head are optimized.
+
+More formally, let $E_{I}$, $E_{C}$, and $E_{G}$ denote the image, proxy, and geometry encoders, respectively; let $F_{IP}$ denote the image--proxy refinement head; and let $F_{O}$ be the final classifier. The two fusion operations can be written as
+\begin{equation}
+ \mathbf{h}^{IP}_i=F_{IP}\!\left([E_I(\mathbf{I}_i);E_C(\mathbf{c}_i)]\right),\quad
+ \mathbf{z}_i=F_O\!\left([\mathbf{h}^{IP}_i;E_G(\mathbf{g}_i)]\right),
+ \label{eq:fusion}
+\end{equation}
+where $[\cdot;\cdot]$ denotes concatenation. Encoder freezing yields a block-wise schedule in which auxiliary heads learn reusable modality representations and are discarded before inference; this also makes ablations comparable across variants.
+
 \subsection{Dataset Alignment and Preprocessing}
 Image and position tables are joined by sample index so that every training instance contains a synchronized RGB frame, position record, and beam label. Unresolved image paths and missing position entries are discarded before feature construction. The fixed partitions contain 6,832 training, 3,416 validation, and 1,139 test examples. After model selection, training and validation are combined into 10,248 fitting samples, while the official test partition is retained for evaluation. The output layer covers all 32 effective candidates, although 29 classes are observed in the aligned split.
 
@@ -168,26 +188,6 @@ To expose nonlinear distance and direction structure, we define a normalized ref
  \label{eq:proxy}
 \end{multline}
 Component magnitudes are min--max normalized with fitting-set extrema to obtain $\mathbf{c}_i\in[0,1]^{11}$. Equation~\eqref{eq:proxy} is a position lifting only: it neither estimates the complex propagation channel nor uses CSI measurements at inference time.
-
-\subsection{Proposed Model Architecture}
-\begin{figure*}[!t]
-    \centering
-    \includegraphics[width=0.91\textwidth]{figures/Architec.png}
-    \caption{Proposed staged fusion of RGB imagery, geometry-derived proxy-channel features, and explicit geometry features for 32-beam prediction.}
-    \label{fig:architecture}
-\end{figure*}
-
-Fig.~\ref{fig:architecture} summarizes the network. The architecture is intentionally modular: each modality first learns a task-relevant representation, and fusion is applied only after the unimodal encoders have become useful beam predictors on their own. The image branch uses ImageNet-pretrained EfficientNet-B3 \cite{tan2019efficientnet}; the early stem and first block are frozen to preserve generic low-level visual filters, later blocks are fine-tuned for the UAV scene distribution, and global pooling yields a 1,536-dimensional feature.
-
-The proxy branch is a two-layer 256-unit MLP with batch normalization, GELU, and dropout; after proxy-only training, its classifier is removed and its 256-dimensional representation is retained. Image and proxy features are concatenated and mapped by a LayerNorm--MLP head to a refined 256-dimensional image--proxy representation. The optional geometry branch maps 15 inputs to a 96-dimensional embedding, which is concatenated with the refined feature before a 32-logit final classifier. During this final stage, the image--proxy network is frozen and only the geometry encoder and final head are optimized.
-
-More formally, let $E_{I}$, $E_{C}$, and $E_{G}$ denote the image, proxy, and geometry encoders, respectively; let $F_{IP}$ denote the image--proxy refinement head; and let $F_{O}$ be the final classifier. The two fusion operations can be written as
-\begin{equation}
- \mathbf{h}^{IP}_i=F_{IP}\!\left([E_I(\mathbf{I}_i);E_C(\mathbf{c}_i)]\right),\quad
- \mathbf{z}_i=F_O\!\left([\mathbf{h}^{IP}_i;E_G(\mathbf{g}_i)]\right),
- \label{eq:fusion}
-\end{equation}
-where $[\cdot;\cdot]$ denotes concatenation. Encoder freezing yields a block-wise schedule in which auxiliary heads learn reusable modality representations and are discarded before inference; this also makes ablations comparable across variants.
 
 \subsection{Staged Training Procedure}
 Algorithm~\ref{alg:staged_training} gives the fitting schedule; Algorithm~\ref{alg:drift_audit} gives the split audit. The staged design is used to control optimization and to make the contribution of each sensing stream measurable. Directly training all branches from random task heads caused the high-dimensional image features to dominate early gradients, while the low-dimensional proxy and geometry inputs learned more slowly. We therefore first train the image and proxy branches with their own auxiliary classifiers, remove those classifiers, and reuse only the learned encoders. This produces modality representations that already solve the 32-beam task before they are fused.

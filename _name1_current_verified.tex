@@ -1,0 +1,1181 @@
+﻿\documentclass[10pt,shortpaper,twoside,web]{ieeecolor2}
+
+\usepackage{generic}
+%\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algorithmicx}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{balance}
+\usepackage{placeins}
+\usepackage{float}
+
+\newcounter{stagedalgorithm}
+
+
+\makeatletter
+\let\NAT@parse\undefined
+\makeatother
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    citecolor=blue,
+    linkcolor=blue,
+    urlcolor=blue
+}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\markboth{IEEE Transactions on Vehicular Technology, Vol. XX, No. XX, 2026}
+{Author \MakeLowercase{\textit{et al.}}: Multimodal Beam Prediction for Real-World 6G UAV Communications}
+
+\begin{document}
+
+\title{Efficient Multimodal Beam Prediction for Real-World 6G UAV Communications via Camera and Position-Derived Proxy-Channel Fusion}
+
+\author{First A. Author, Second B. Author, and Third C. Author
+\thanks{This paragraph of the first footnote will contain the date on
+which you submitted your paper for review, along with sponsor and
+financial support acknowledgment.}
+\thanks{F. A. Author, S. B. Author, and T. C. Author are with the
+Department of Electrical and Electronic Engineering, [University Name], [City], [State],
+[Country] (e-mail: author@university.edu).}}
+
+\maketitle
+
+\begin{abstract}
+Current-beam selection for mobile millimeter-wave UAV links must exploit side information without reproducing the channel-measurement overhead that learning-based beam management is intended to avoid. This paper develops a multimodal 32-beam predictor that combines EfficientNet-B3 visual features with two deterministic representations of the available position record: an explicit geometry-and-motion vector and a proxy-channel lifting composed of distance-, direction-, attenuation-, and phase-inspired coordinates. The proxy is a feature transformation rather than measured channel state information (CSI); inference therefore requires neither instantaneous CSI estimation nor additional LiDAR or radar sensing. The staged architecture is evaluated on the fixed DeepSense~6G Scenario~23 partitions. On the 1,139-sample evaluation partition, image--proxy fusion attains best-observed Top-1, Top-3, and Top-5 accuracies of 86.57\%, 99.65\%, and 99.91\%, respectively, compared with 85.43\% Top-1 accuracy for image-only inference and 60.32\% for proxy-only inference. Adding the separate geometry branch yields 86.39\% Top-1 accuracy, indicating no observed benefit from the additional handcrafted coordinates in this single-run comparison. A feature-level audit localizes the principal train--test shift to inter-sample motion variables, while controlled input interventions reveal severe dependence on proxy availability despite the strong independently trained image branch. Taken together, the results support structured position lifting as a modest complement to vision on the fixed trajectory, while identifying missing-modality robustness and reliability-aware routing as prerequisites for deployment claims.
+\end{abstract}
+
+\begin{IEEEkeywords}
+6G, beam prediction, drone communication, EfficientNet-B3, multimodal learning, millimeter-wave, proxy CSI, UAV.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{S}ixth-generation (6G) wireless systems are expected to support highly mobile platforms such as unmanned aerial vehicles (UAVs), autonomous transportation systems, aerial sensing networks, and integrated sensing-and-communication services. Millimeter-wave (mmWave) and sub-terahertz links can provide the bandwidth required by these applications, but their high propagation loss necessitates large antenna arrays and narrow directional beams. In a UAV link, three-dimensional motion, changing orientation, and rapid variations in range and elevation force the serving beam to be updated frequently. Exhaustive codebook sweeping consequently consumes radio resources, increases access latency, and shortens the time available for payload transmission. The first real-world position- and camera-aided drone study established sensing-assisted learning as a practical route to lowering this overhead \cite{charan2022drone}.
+
+Progress in this area has been accelerated by DeepSense~6G, which provides time-aligned real-world communication and sensing measurements, including mmWave received power, RGB images, GPS, LiDAR, and radar across diverse deployment scenarios \cite{alkhateeb2023deepsense}. Its drone-focused Scenario~23 contains coexisting camera observations, practical position information, and beam-sweep measurements. These data permit beam selection to be formulated as supervised classification: environmental and geometric observations are mapped to the index of the beam that maximizes received power. They also expose effects that are difficult to reproduce faithfully with ray-tracing alone, including sensor noise, calibration error, background clutter, and irregular flight trajectories.
+
+Position is an attractive side-information source because GPS is already available on most aerial platforms. Morais \emph{et al.} quantified the utility and limitations of practical GPS for real-world beam prediction and showed that localization quality and evaluation criteria materially affect the inferred communication benefit \cite{morais2023position}. Charan \emph{et al.} subsequently fused vision and position on a real mmWave dataset, demonstrating that the two modalities encode complementary scene and user-location information \cite{charan2022multimodal}. Nevertheless, coordinate-only models cannot directly observe blockage or background geometry, and narrow codebooks can turn even a small localization error into an adjacent-beam classification error.
+
+Camera sensing supplies richer environmental context without requiring active ranging hardware. Jiang and Alkhateeb used visual sequences to track future beams in a real mmWave deployment, showing that RGB observations can sharply reduce conventional beam-training overhead \cite{jiang2022vision}. For UAV communication, Ahmad \emph{et al.} combined drone localization from images with position models and a stacking-based meta-learner \cite{ahmad2023vision}. These studies motivate strong visual encoders, but they also reveal practical challenges: the aerial terminal may occupy only a small image region, illumination and viewpoint vary, and an image-only network must infer metric geometry indirectly from pixels.
+
+Other sensing modalities offer complementary tradeoffs. LiDAR-aided prediction captures explicit three-dimensional structure and has supported current and future beam prediction in real vehicle-to-infrastructure links \cite{jiang2023lidar}. Radar-aided tracking provides range, angle, and Doppler cues and has been demonstrated in real vehicle-to-vehicle mmWave experiments \cite{luo2023radar}.
+
+Fig.~\ref{fig:uav_mmwave_scenario} makes the sensing tradeoff explicit. LiDAR and radar can provide direct range, angle, or structural information, but their mass, power, computation, and integration costs may be difficult to justify on payload-constrained UAVs. Position is inexpensive and already available, yet it does not encode blockage or scene appearance; RGB imagery supplies that context but only through an indirect, data-driven mapping from pixels to beam state. We therefore combine camera and position observations without introducing an additional active sensor. The proxy-channel lifting does not create new physical information: it re-expresses the position record in a nonlinear basis whose distance- and phase-like coordinates provide an inductive bias for beam classification.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=.5\textwidth]{figures/Real-world UAV mmWave scenario (4) (1).png}
+    \caption{Real-world UAV mmWave beam-selection scenario and sensing tradeoffs. The link must maintain narrow-beam alignment under UAV mobility, blockage, and multipath, while position-only, vision-based, and sensor-rich approaches provide different information-cost profiles.}
+    \label{fig:uav_mmwave_scenario}
+\end{figure}
+
+Existing learning-based beam-management studies address three related but distinct sources of side information. Temporal and cross-band methods exploit signal history, dual-band observations, or recurrent dynamics to improve tracking and adaptation \cite{ma2023dualband,yang2023meta,shah2022multicell,ma2023odelstm,li2023timedomain,khan2024lowcomplexity}; their assumptions differ from the present current-beam task, which uses one synchronized camera--position observation at inference time.
+
+A second line of work increases environmental observability through radar, LiDAR, semantic context, digital twins, transformers, or multi-sensor fusion \cite{demirhan2022radarbeam,tian2023transformers,imran2023semantic,jiang2023digitaltwin,charan2023drones,shi2024multimodal,feng2025transfer,rahman2024attention}. UAV-specific visual backbones, semantic representations, and multi-candidate camera formulations further show that scene context and target ambiguity materially affect learned beam decisions \cite{zarei2023seresnet,yang2023semantics,charan2025multicandidate}. These approaches can improve observability, but they also change the sensing, payload, or supervision budget; the relevant comparison is therefore not accuracy alone, but accuracy conditioned on what information must be acquired at inference time.
+
+A third line of evidence concerns generalization and reliability. Cross-distribution benchmarks, adversarial studies, and recent surveys show that nominal fixed-split accuracy does not by itself characterize robustness \cite{charan2022challenge,catak2022security,xue2024survey}. Real-data position and GPS studies continue to demonstrate the utility of location assistance \cite{gouda2025position,nugroho2025gps}, and extended sensing-aided UAV experiments confirm the value of camera and GPS observations for current and future beam alignment \cite{charan2025sensing}. They also motivate explicit separation of nominal predictive gain, distribution shift, and failure under degraded inputs.
+
+Table~\ref{tab:sota_comparison} positions the present study relative to the five most closely aligned real-data approaches. The unresolved question is not whether position or vision can predict beams in isolation, but whether a deterministic nonlinear reparameterization of already available position contributes information that a strong visual encoder does not readily recover, and whether a separate motion-aware geometry branch remains nonredundant after that lifting has been fused with imagery. A second unresolved issue is reliability: a gain measured on one fixed trajectory is insufficient unless the predictor is also examined under feature drift and modality degradation. We address these questions with a nested architecture in which an EfficientNet-B3 image representation is fused first with a compact proxy-channel basis and then, diagnostically, with explicit geometry and motion. This construction supports controlled comparisons among image-only, proxy-only, image--proxy, and full-fusion hypotheses while preserving the distinction between a learned representation of position and an independently measured sensing modality. 
+
+\begin{table}[h]
+\caption{Comparison of State-of-the-Art Sensing-Aided Beam Prediction Models}
+\label{tab:sota_comparison}
+
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.2}
+
+\begin{tabularx}{\columnwidth}{|l|X|X|X|}
+\hline
+\textbf{Reference} & 
+\textbf{Baseline Approach} & 
+\textbf{Limitation} & 
+\textbf{Proposed Upgrade} \\
+\hline
+
+Jiang \cite{jiang2022vision} &
+Visual seq-to-seq tracking &
+Tracking-focused; not designed for current UAV beam classification &
+Image--proxy fusion for current-beam inference \\
+\hline
+
+Charan \cite{charan2022drone} &
+ResNet-50 vision or position-based model &
+Separate branches; lacks proxy modeling and drift analysis &
+EfficientNet-B3, proxy lifting, and drift evaluation \\
+\hline
+
+Ahmad \cite{ahmad2023vision} &
+YOLO-based vision with position stacking &
+Depends on detected bounding boxes &
+Learns full-frame visual and proxy representations \\
+\hline
+
+Charan \cite{charan2025sensing} &
+Sensing-aided tracking framework &
+No explicit proxy transformation or drift analysis &
+Introduces proxy lifting with PSI/KS statistical auditing \\
+\hline
+
+Zarei \cite{zarei2025lstm} &
+LSTM-based image or GPS prediction &
+Single-modality future-step prediction &
+Multimodal late fusion for current-beam prediction \\
+\hline
+
+\end{tabularx}
+
+\end{table}
+
+The main contributions are summarized as follows:
+\begin{enumerate}
+    \item We construct an aligned image--position learning pipeline for DeepSense~6G Scenario~23 and retain the 32-beam target definition adopted by the reference drone study.
+    \item We develop a staged EfficientNet-B3 architecture that first learns image and proxy-channel representations, refines their joint feature, and finally incorporates a separate geometry embedding through late fusion.
+    \item We define the proxy-channel transformation explicitly and distinguish it from measured CSI, preventing the deterministic position lifting from being interpreted as an additional sensing modality.
+    \item We conduct controlled ablations over image-only, proxy-only, image--proxy, and full-fusion variants and report Top-$k$ performance using the fixed Scenario~23 partitions.
+    \item We complement clean-input accuracy with a PSI/KS drift audit, six controlled input conditions, and performance-based group-Shapley explanations, thereby separating nominal beam-selection quality from trajectory shift, modality degradation, and modality-level decision attribution.
+\end{enumerate}
+
+\section{System Model and Problem Formulation}
+\label{sec:system_model}
+
+\subsection{Network Architecture}
+This study focuses on a millimeter-wave (mmWave) downlink connecting a base station (BS) to a highly mobile unmanned aerial vehicle (UAV) that operates in a real-world propagation environment. The BS features an $M$-element uniform linear array (ULA) alongside an aligned RGB camera. At the receiver end, the drone carries a single antenna and a positioning module for real-time localization. Communications rely on an orthogonal frequency-division multiplexing (OFDM) waveform configured with $K$ subcarriers and a cyclic prefix of length $D$.
+
+The BS transmits using a predefined codebook $\mathcal{B} = \{\mathbf{b}_0, \mathbf{b}_1, \dots, \mathbf{b}_{Q-1}\}$, containing $Q$ candidate beamforming vectors $\mathbf{b}_q \in \mathbb{C}^{M \times 1}$. If we define $\mathbf{h}_k[t] \in \mathbb{C}^{M \times 1}$ as the downlink channel vector for the $k$-th OFDM subcarrier at time $t$, selecting beam $\mathbf{b}_q[t] \in \mathcal{B}$ results in the following received signal at the drone:
+\begin{equation}
+y_{k}[t] = \mathbf{h}_{k}^{T}[t] \mathbf{b}_{q}[t] x + v_{k}[t],
+\label{eq:rx_signal}
+\end{equation}
+Here, $x$ represents the transmitted complex data symbol (constrained by an average power $\mathbb{E}[|x|^2] = P$), and $v_k[t] \sim \mathcal{CN}(0, \sigma^2)$ accounts for additive white Gaussian noise with variance $\sigma^2$. This yields a nominal transmit signal-to-noise ratio of $\mathrm{SNR} = P/\sigma^2$.
+
+\subsection{Problem Formulation}
+Following \eqref{eq:rx_signal}, the ideal beam decision at any given time $t$ is the codeword that maximizes the received SNR averaged across all subcarriers:
+\begin{equation}
+\mathbf{b}^{\star}[t] = \underset{\mathbf{b}_{q}[t]\in\mathcal{B}}{\rm argmax} \frac{1}{K} \sum_{k=1}^{K}
+\mathrm{SNR} \left| \mathbf{h}_{k}^{T}[t]\mathbf{b}_{q}[t] \right|^{2}. \label{eq:optimal_beam}
+\end{equation}
+
+Explicit channel state information is notoriously difficult to acquire in highly mobile mmWave systems, and exhaustive codebook sweeps introduce unacceptable latency. Therefore, rather than measuring the channel directly, we formulate beam selection as a prediction task driven by out-of-band sensory data. We assume the BS has access to a synchronized multimodal observation tuple comprising three distinct inputs: (i) an RGB image taken by the BS camera, (ii) Geometric--Kinematic telemetry fed back from the drone, and (iii) a synthetic proxy-channel vector derived deterministically from that telemetry.
+
+Formally, let $\mathbf{I}[t] \in \mathbb{R}^{W \times H \times C}$ denote the RGB frame with width $W$, height $H$, and $C$ color channels. Let $\mathbf{g}[t] \in \mathbb{R}^{15}$ represent the drone's Geometric--Kinematic state, and let $\mathbf{d}[t] \in \mathbb{R}^{11}$ be the constructed synthetic positional vector. The joint observation at time $t$ is thus $\mathcal{S}[t] = \{\mathbf{I}[t], \mathbf{g}[t], \mathbf{d}[t]\}$. 
+
+The goal of this prediction task is to learn a mapping $f_{\boldsymbol{\Theta}}: \mathcal{S}[t] \rightarrow \widehat{\mathbf{b}}[t]$ that accurately infers the optimal beam index from these side channels, where $\boldsymbol{\Theta}$ contains the trainable network weights. We optimize $f_{\boldsymbol{\Theta}}$ over a labeled dataset $\mathcal{D} = \{(\mathcal{S}_n, \mathbf{b}_n^\star)\}_{n=1}^N$ of size $N$, where each sample pairs a multimodal observation $\mathcal{S}_n$ with its ground-truth beam $\mathbf{b}_n^\star$. Assuming the dataset consists of independent and identically distributed samples, the optimal network parameters are those that maximize the joint posterior probability over the training corpus:
+\begin{equation}
+    f_{\boldsymbol{\Theta}}^{\star} = \underset{f_{\boldsymbol{\Theta}}}{\operatorname{arg\,max}} \prod_{n=1}^{N} \mathbb{P} \left( \mathbf{\hat{b}}_{n} = \mathbf{b}_{n}^{*} \mid \mathcal{S}_{n} \right)
+\end{equation}
+
+
+\subsection{Data Preprocessing}
+\label{sec:preprocessing}
+
+\subsubsection{Beam-Label Construction}
+As the receiver records a power vector across $Q$ candidate beams, we denote it as $\mathbf{P}_{n}^{(Q)} = [P_{n,0}, P_{n,1}, \dots, P_{n,Q-1}]^{T}$. To simplify the classification space, our preprocessing routine halves the codebook to $Q_1 = Q/2$ by retaining every alternate power measurement, yielding $\mathbf{P}_{n}^{(Q_{1})} = [P_{n,0}, P_{n,2}, P_{n,4}, \dots, P_{n,Q_{1}-1}]^{T}$. The corresponding ground-truth target is then assigned as the index of the maximum power within this reduced set: $b_{n}^{\star} = \underset{q\in\{0,\ldots,Q_1-1\}}{\rm argmax} P_{n,2q}$.\\
+
+\subsubsection{Geometric--Kinematic Feature Construction}
+Given the UAV's Cartesian coordinates $(x_n, y_n)$ for the $n$-th sample, we capture its spatial and dynamic state using a 15-dimensional Geometric--Kinematic vector:
+\begin{align}
+\mathbf{g}_{n} = \big[& x_n, y_n, r_n,\theta_n,\sin(\theta_n), \cos(\theta_n), x_n^2, y_n^2 \nonumber \\
+    & x_n y_n, \Delta x_n, \Delta y_n, v_n, \psi_n, \sin(\psi_n),\cos(\psi_n)\big]^{T}, \label{eq:geometry_vector}
+\end{align}
+where the derived terms include the radial distance $r_n = \sqrt{x_n^2+y_n^2}$, the angle $\theta_n = \operatorname{atan2}(y_n,x_n)$, displacements $\Delta x_n = x_n-x_{n-1}$ and $\Delta y_n = y_n - y_{n-1}$, the scalar velocity $v_n = \sqrt{(\Delta x_n)^2+(\Delta y_n)^2}$, and the movement heading $\psi_n = \operatorname{atan2}(\Delta y_n,\Delta x_n)$. To ensure stable gradient updates, we standardize each feature using its empirical mean and standard deviation: $g_{n,j} = (g_{n,j}-\mu_{g,j})/\sigma_{g,j}$.
+
+\subsubsection{Synthetic Data Feature Construction}
+We construct a complex-valued spatial proxy defined as $\widetilde{h}_n =  x_n  + j y_n^{(\mathrm{pos})}$. Its magnitude and phase directly correspond to $r_n$ and $\theta_n$. From this, we define a synthetic unwrapped phase $\varphi_n  = 2\pi r_n$ and an inverse-distance attenuation factor $\alpha_n = \frac{1}{r_n+\epsilon_r}$ (where $\epsilon_r$ prevents division by zero). These elements form the 11-dimensional synthetic data vector:
+\begin{align}
+    \mathbf{d}_{n}  = \big[&x_n, y_n, r_n, \theta_n, \sin(\theta_n), \cos(\theta_n), 2\pi r_n, \nonumber \\
+    &\alpha_n,  \log(1+r_n), \alpha_n \cos(2\pi r_n), \alpha_n \sin(2\pi r_n)  \big]^{T}.  \label{eq:proxy_channel_vector}
+\end{align}
+Unlike the geometry vector, these features are scaled to a $[0, 1]$ range via min-max normalization: $d_{n,j} = \mathrm{clip}\left( \frac{|d_{n,j}| - d_j^{\min}}{d_j^{\max} - d_j^{\min}},0,1\right)$.
+
+\subsubsection{RGB Image Feature Construction}
+Before passing the RGB frames to the visual encoder, we apply a standard sizing pipeline. During evaluation, each image is resized to $256 \times 256$ pixels and subsequently center-cropped to $224 \times 224$ pixels. If $I_{n} \in [0,255]$ represents an original pixel intensity, we map it to the $[-1, 1]$ interval using $I_{n}^{(\mathrm{norm})} = 2(I_{n}/255) - 1$.
+
+\subsection{Proposed Multimodal Beam Prediction Model: Design Overview}
+\label{subsec:proposed_multimodal_overview}
+
+Fig.~\ref{fig:architecture} summarizes the proposed network at a high level; the precise input representations, layer dimensions, and staged optimization procedures are formalized later in Section~\ref{subsec:proposed_multimodal}. 
+
+The image branch employs an ImageNet-pretrained EfficientNet-B3 backbone \cite{tan2019efficientnet}, the synthetic-data branch encodes the position-derived vector, and the Geometric--Kinematic branch captures explicit spatial and motion structure. Rather than attempting to learn all representations simultaneously, the modalities are integrated sequentially. The image and synthetic-data representations are fused first, after which a geometry-guided late-fusion head refines the joint prediction. Because earlier stages are frozen while a later stage is fitted, the incremental contribution of each fusion block remains experimentally interpretable.
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/Architec.png}
+    \caption{Proposed staged fusion of RGB imagery, geometry-derived synthetic-data features, and explicit Geometric--Kinematic features for 32-beam prediction.}
+    \label{fig:architecture}
+\end{figure*}
+
+\subsection{Fusion Overview and Notation}
+\label{subsec:fusion_overview}
+
+We designate $E_{\mathrm{I}}$, $E_{\mathrm{D}}$, and $E_{\mathrm{G}}$ as the specific feature encoders acting on the image $\mathbf{I}_n$, synthetic-data $\mathbf{d}_n$, and Geometric--Kinematic inputs $\mathbf{g}_n$, respectively. To handle cross-modal interactions, we introduce two refinement heads: $F_{\mathrm{ID}}$ for the initial image--synthetic-data fusion, and $F_{\mathrm{cls}}$ for the final geometry-guided classification. The staged fusion operations proceed as follows:
+\begin{equation}
+\begin{aligned}
+\mathbf{z}_{n,\mathrm{ID}} &= F_{\mathrm{ID}}\!\left([E_{\mathrm{I}}(\mathbf{I}_n);E_{\mathrm{D}}(\mathbf{d}_n)]\right), \\
+\mathbf{o}_{n}^{(\mathrm{IDG})} &= F_{\mathrm{cls}}\!\left([\mathbf{z}_{n,\mathrm{ID}};E_{\mathrm{G}}(\mathbf{g}_n)]\right).
+\end{aligned}
+\label{eq:fusion}
+\end{equation}
+where $[\cdot;\cdot]$ represents vector concatenation.
+
+Table~\ref{tab:notation} consolidates the core notation used throughout the model's architecture, optimization, and evaluation phases.
+
+\begin{table}[!t]
+\caption{Principal Notation}
+\label{tab:notation}
+\centering
+\small
+\renewcommand{\arraystretch}{1.08}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\columnwidth}{@{}>{\centering\arraybackslash}p{0.24\columnwidth}X@{}}
+\toprule
+\textbf{Symbol} & \textbf{Definition} \\
+\midrule
+$n$, $Q$, $b_n^\star$ & Sample index, number of candidate beams, and ground-truth optimal beam index. \\
+$\mathbf{I}_n$ & Preprocessed RGB observation for sample $n$. \\
+$(x_n,y_n)$ & UAV Cartesian position associated with sample $n$. \\
+$\mathbf{d}_n\in\mathbb{R}^{11}$ & Position-derived synthetic-data vector. \\
+$\mathbf{g}_n\in\mathbb{R}^{15}$ & Geometric--Kinematic feature vector. \\
+$E_{\mathrm{I}},E_{\mathrm{D}},E_{\mathrm{G}}$ & Image, synthetic-data, and Geometric--Kinematic encoders. \\
+$F_{\mathrm{ID}},F_{\mathrm{cls}}$ & Image--synthetic-data refinement head and final classifier. \\
+$\mathbf{z}_{n,m}$ & Learned representation for stage $m\in\{\mathrm{I,D,G,ID}\}$. \\
+$\mathbf{o}_n^{(\mathrm{IDG})}$, $\widehat{\boldsymbol{\pi}}_n$ & Final logits and beam-probability vector. \\
+$\boldsymbol{\Theta}_m$ & Trainable parameters of stage $m$. \\
+$\mathcal{T}_{n,k}$, $d_{n,k}$ & Ordered Top-$k$ shortlist and minimum beam-index error. \\
+$\Delta_{\mathrm{DBA}}$ & DBA tolerance in beam-index units. \\
+\bottomrule
+\end{tabularx}
+\end{table} By freezing earlier encoders as training progresses, we induce a strict block-wise optimization schedule. Each auxiliary task must first learn a self-sufficient modality representation. Only then does the subsequent fusion head map cross-modal interactions, preventing later stages from destructively rewriting earlier, well-calibrated features. Note that while all three encoders actively process data at inference time, the intermediate auxiliary classification heads are discarded after training. Equation~\eqref{eq:fusion} is realized layer by layer across the four stages detailed in Section~\ref{subsec:proposed_multimodal}. Algorithm~\ref{alg:staged_training} operationalizes this training loop, while Algorithm~\ref{alg:beam_recommendation} outlines how the trained mapping is deployed to generate beam shortlists.
+
+\subsection{Proposed Multimodal Architecture}
+\label{subsec:proposed_multimodal}
+
+\subsubsection{Stage 1: Synthetic-Data Encoding and Learning}
+The synthetic-data vector $\mathbf{d}_n \in\mathbb{R}^{11}$ is passed through a multilayer perceptron. The first hidden representation is
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{D}}^{(1)} = \mathbf{W}_{\mathrm{D},1}\mathbf{d}_n +  \mathbf{b}_{\mathrm{D},1}, \label{eq:proxy_hidden_1}
+\end{equation}
+where $\mathbf{W}_{\mathrm{D},1} \in \mathbb{R}^{256\times11}$. This is mapped to the second proxy-channel representation
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{D}} = \mathbf{W}_{\mathrm{D},2} \mathbf{z}_{n,\mathrm{D}}^{(1)}  +
+    \mathbf{b}_{\mathrm{D},2} \label{eq:proxy_embedding}
+\end{equation}
+with $\mathbf{z}_{n,\mathrm{D}} \in \mathbb{R}^{256}$. While the proxy-channel branch is pretrained independently, the corresponding beam logits are given by
+\begin{equation}
+    \mathbf{o}_{n}^{(\mathrm{D})} = \mathbf{W}_{\mathrm{D},3} \mathbf{z}_{n,\mathrm{D}}  + \mathbf{b}_{\mathrm{D},3}
+    \in\mathbb{R}^{32}.
+\end{equation}
+
+Once pretraining is complete, this auxiliary classification layer is discarded, and $\mathbf{z}_{n,\mathrm{D}}$ is kept as the proxy-channel embedding for later fusion.
+\\
+
+\subsubsection{Stage 2: RGB Encoding and Learning}
+An EfficientNet-B3 backbone is used to encode the RGB image:
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{I}}^{(0)} = \phi_{\mathrm{EffB3}} \left( \mathbf{I}_n; \boldsymbol{\Theta}_{\mathrm{I}}
+    \right) \in\mathbb{R}^{d_{\mathrm{I}}}, \label{eq:efficientnet_embedding}
+\end{equation}
+where $d_{\mathrm{I}}$ is the output dimension of the encoder. An independent image classifier then produces
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{I}} = \mathbf{W}_{\mathrm{I},1} \mathbf{z}_{n,\mathrm{I}}^{(0)} + \mathbf{b}_{\mathrm{I},1}  \label{eq:image_feature}
+\end{equation}
+where $\mathbf{z}_{n,\mathrm{I}} \in\mathbb{R}^{512}$, yielding the image-only logits
+\begin{equation}
+    \mathbf{o}_{n}^{(\mathrm{I})}
+    =
+    \mathbf{W}_{\mathrm{I},2}
+    \mathbf{z}_{n,\mathrm{I}}
+    +
+    \mathbf{b}_{\mathrm{I},2}
+    \in\mathbb{R}^{32}.
+\end{equation}
+
+Following image-only pretraining, the beam-classification layer is removed, and the resulting EfficientNet-B3 features are carried forward into the fusion stage that follows.\\
+
+\subsubsection{Stage 3: RGB Image--Synthetic-Data Fusion}
+The pretrained image and proxy-channel encoders yield $\mathbf{z}_{n,\mathrm{I}}^{(0)} \in \mathbb{R}^{d_{\mathrm{I}}}$ and $\mathbf{z}_{n,\mathrm{D}} \in\mathbb{R}^{256}$, respectively, which are concatenated as $\mathbf{z}_{n,\mathrm{ID}}^{(0)} = [\mathbf{z}_{n,\mathrm{I}}^{(0)};~ \mathbf{z}_{n,\mathrm{D}}]\in \mathbb{R}^{d_{\mathrm{I}}+256}$. This joint vector passes through the first image--proxy-channel fusion layer,
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{ID}}^{(1)} =  \mathbf{W}_{\mathrm{ID},1}\mathbf{z}_{n,\mathrm{ID}}^{(0)} + \mathbf{b}_{\mathrm{IC},1},
+\label{eq:image_proxy_fusion_1}
+\end{equation}
+with $\mathbf{z}_{n,\mathrm{ID}}^{(1)} \in \mathbb{R}^{512}$, followed by a second fusion layer
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{ID}}   =  \mathbf{W}_{\mathrm{ID},2} \mathbf{z}_{n,\mathrm{ID}}^{(1)} + \mathbf{b}_{\mathrm{ID},2}, \label{eq:image_proxy_embedding}
+\end{equation}
+where $\mathbf{z}_{n,\mathrm{ID}} \in \mathbb{R}^{256}$. The intermediate image--proxy-channel logits are then computed as
+\begin{equation}
+    \mathbf{o}_{n}^{(\mathrm{ID})} = \mathbf{W}_{\mathrm{ID},3} \mathbf{z}_{n,\mathrm{ID}}  + \mathbf{b}_{\mathrm{ID},3}
+    \in\mathbb{R}^{32}.
+\end{equation}
+
+At this stage, the pretrained RGB and proxy-channel encoders remain frozen, and only the fusion classifier is updated. Once trained, its final layer is discarded, and the resulting 256-dimensional embedding $\mathbf{z}_{n,\mathrm{ID}}$ is passed on to the geometry-guided fusion stage.\\
+
+\subsubsection{Stage 4: RGB Image--Synthetic-Data--Geometry Fusion}
+Because the proxy-channel features arise from nonlinear transformations and absolute-value normalization of position, some explicit spatial and directional detail may not be fully preserved. To address this, the final stage incorporates the standardized 15-dimensional geometry vector directly. The geometry encoder begins with a fully connected transformation,
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{G}}^{(1)}  =  \mathbf{W}_{\mathrm{G},1}
+    \mathbf{g}_n + \mathbf{b}_{\mathrm{G},1}, \label{eq:geometry_encoder_1}
+\end{equation}
+where $\mathbf{z}_{n,\mathrm{G}}^{(1)} \in \mathbb{R}^{128}$, and produces the final geometry embedding
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{G}} =  \mathbf{W}_{\mathrm{G},2} \mathbf{z}_{n,\mathrm{G}}^{(1)}
+        + \mathbf{b}_{\mathrm{G},2}, \label{eq:geometry_embedding}
+\end{equation}
+where $\mathbf{z}_{n,\mathrm{G}} \in \mathbb{R}^{96}$. This embedding is concatenated with the learned image--proxy-channel representation as
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{IDG}}^{(0)} =
+    \begin{bmatrix}
+        \mathbf{z}_{n,\mathrm{ID}}\\
+        \mathbf{z}_{n,\mathrm{G}}
+    \end{bmatrix}
+    \in\mathbb{R}^{352}.
+    \label{eq:final_concatenation}
+\end{equation}
+
+The combined vector is refined through two further layers. The first geometry-guided fusion layer is
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{IDG}}^{(1)} = \mathbf{W}_{\mathrm{IDG},1} \mathbf{z}_{n,\mathrm{IDG}}^{(0)}
+    + \mathbf{b}_{\mathrm{IDG},1}
+\label{eq:final_fusion_1}
+\end{equation}
+where $\mathbf{z}_{n,\mathrm{IDG}}^{(1)} \in\mathbb{R}^{768}$, and the second is
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{IDG}}^{(2)} = \mathbf{W}_{\mathrm{IDG},2}
+    \mathbf{z}_{n,\mathrm{IDG}}^{(1)} + \mathbf{b}_{\mathrm{IDG},2}
+\label{eq:final_fusion_2}
+\end{equation}
+where $\mathbf{z}_{n,\mathrm{IDG}}^{(2)} \in \mathbb{R}^{384}$. The final 32-beam prediction logits follow as
+\begin{equation}
+    \mathbf{o}_{n}^{(\mathrm{IDG})} = \mathbf{W}_{\mathrm{IDG},3}
+    \mathbf{z}_{n,\mathrm{IDG}}^{(2)} + \mathbf{b}_{\mathrm{IDG},3} \in\mathbb{R}^{32}. \label{eq:final_beam_logits}
+\end{equation}
+
+The predicted beam-probability vector is obtained as $\widehat{\boldsymbol{\pi}}_n = \operatorname{softmax} \left( \mathbf{o}_{n}^{(\mathrm{IDG})} \right)$, and the selected beam corresponds to
+\begin{equation}
+    \widehat{b}_n = \underset{q\in\{0,\ldots,31\}}{\rm argmax} \widehat{\pi}_{n,q}. \label{eq:final_prediction}
+\end{equation}
+
+Throughout this final stage, the previously trained image--proxy-channel network is kept frozen, and only the geometry encoder and final classifier are updated under the label-smoothed objective in \eqref{eq:label_smoothing_loss}.\\
+
+\subsubsection{End-to-End Staged Fusion Representation}
+The complete proposed staged fusion can be compactly expressed as
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{D}} = f_{\mathrm{D}} \left( \mathbf{d}_n; \boldsymbol{\Theta}_{\mathrm{D}}^{\star} \right),
+\end{equation}
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{I}}^{(0)} = f_{\mathrm{I}} \left( \mathbf{I}_n; \boldsymbol{\Theta}_{\mathrm{I}}^{\star} \right),
+\end{equation}
+\begin{equation}
+    \mathbf{z}_{n,\mathrm{ID}} = f_{\mathrm{ID}} \left( \mathbf{z}_{n,\mathrm{I}}^{(0)}, \mathbf{z}_{n,\mathrm{D}};  \boldsymbol{\Theta}_{\mathrm{ID}}^{\star} \right),
+\end{equation}
+and
+\begin{equation}
+    \widehat{\boldsymbol{\pi}}_n = \operatorname{softmax} \Big[ f_{\mathrm{IDG}} (\mathbf{z}_{n,\mathrm{ID}}, \mathbf{g}_n; \boldsymbol{\Theta}_{\mathrm{IDG}}^{\star}) \Big] \label{eq:staged_fusion_complete}
+\end{equation}
+
+Equivalently, the final multimodal mapping is
+\begin{equation}
+    \widehat{\boldsymbol{\pi}}_n = \operatorname{softmax} \Big[f_{\mathrm{IDG}} \big( f_{\mathrm{ID}}
+    (f_{\mathrm{I}}(\mathbf{I}_n), f_{\mathrm{D}}(\mathbf{d}_n)), \mathbf{g}_n\big)\Big].
+\label{eq:nested_staged_model}
+\end{equation}
+
+The desired network parameters can be expressed as
+\begin{equation}
+    \boldsymbol{\Theta}^{\star} = \arg\min_{\boldsymbol{\Theta}}  \frac{1}{N_{\mathrm{tr}}} \sum_{n=1}^{N_{\mathrm{tr}}}
+    \mathcal{L} \left( f_{\boldsymbol{\Theta}} \left( \mathbf{I}_n, \mathbf{d}_n, \mathbf{g}_n \right), b_n^{\star}
+    \right). \label{eq:general_optimization}
+\end{equation}
+
+For the image-only, proxy-channel-only, and image--proxy-channel fusion stages, the standard categorical cross-entropy loss is used:
+\begin{equation}
+    \mathcal{L}_{\mathrm{CE}} =  -\frac{1}{B} \sum_{n=1}^{B}\log \widehat{\pi}_{n,b_n^{\star}}, \label{eq:cross_entropy}
+\end{equation}
+where $B$ denotes the mini-batch size. For the final image--proxy-channel--geometry fusion stage, the implementation uses label smoothing with $\varepsilon_{\mathrm{LS}}=0.03$. The smoothed target associated with class $q$ is $t_{n,q}^{(\mathrm{LS})} = \left(  1-\varepsilon_{\mathrm{LS}} \right)   \mathbf{1}\!\left(q=b_n^{\star}\right) +
+ \frac{\varepsilon_{\mathrm{LS}}}{Q}$. The label-smoothed classification loss is
+\begin{equation}
+    \mathcal{L}_{\mathrm{LS}} = -\frac{1}{B}\sum_{n=1}^{B}\sum_{q=0}^{Q-1} t_{n,q}^{(\mathrm{LS})}\log \widehat{\pi}_{n,q}. \label{eq:label_smoothing_loss}
+\end{equation}
+
+The staged training problem is therefore divided into the following optimization subproblems:
+\begin{equation}
+    \boldsymbol{\Theta}_{\mathrm{D}}^{\star} = \arg\min_{\boldsymbol{\Theta}_{\mathrm{D}}}
+    \mathcal{L}_{\mathrm{CE}}^{(\mathrm{D})}, \label{eq:proxy_training_problem}
+\end{equation}
+\begin{equation}
+    \boldsymbol{\Theta}_{\mathrm{I}}^{\star} = \arg\min_{\boldsymbol{\Theta}_{\mathrm{I}}} \mathcal{L}_{\mathrm{CE}}^{(\mathrm{I})}, \label{eq:image_training_problem}
+\end{equation}
+\begin{equation}
+    \boldsymbol{\Theta}_{\mathrm{ID}}^{\star}= \arg\min_{\boldsymbol{\Theta}_{\mathrm{ID}}}
+    \mathcal{L}_{\mathrm{CE}}^{(\mathrm{ID})},\label{eq:image_proxy_training_problem}
+\end{equation}
+and
+\begin{equation}
+    \boldsymbol{\Theta}_{\mathrm{IDG}}^{\star} = \arg\min_{\boldsymbol{\Theta}_{\mathrm{IDG}}} \mathcal{L}_{\mathrm{LS}}^{(\mathrm{IDG})}. \label{eq:final_fusion_training_problem}
+\end{equation}
+
+During the optimization in \eqref{eq:image_proxy_training_problem}, the previously trained image and proxy-channel encoders are frozen. During the final optimization in \eqref{eq:final_fusion_training_problem}, the previously trained image--proxy-channel network is frozen, while the explicit geometry encoder and final classifier are trained.
+
+\begin{algorithm}[H]
+\caption{Staged Training of the Image--Synthetic-Data--Geometry Beam Predictor}
+\label{alg:staged_training}
+\small
+\begin{algorithmic}[1]
+\Require Aligned $\{\mathbf{I}_n,(x_n,y_n),b_n^\star\}$, learning rates $\eta_{\mathrm{I}},\eta_{\mathrm{D}},\eta_{\mathrm{ID}},\eta_{\mathrm{IDG}}$, batch size $B$, epoch budgets $T_{\mathrm{I}},T_{\mathrm{D}},T_{\mathrm{ID}},T_{\mathrm{IDG}}$
+\Ensure $\boldsymbol{\Theta}_{\mathrm{I}}^\star,\boldsymbol{\Theta}_{\mathrm{D}}^\star,\boldsymbol{\Theta}_{\mathrm{ID}}^\star,\boldsymbol{\Theta}_{\mathrm{IDG}}^\star$
+\State \textbf{Dataset construction and alignment}
+\State Align image and position records by sample index and discard unresolved rows
+\State Construct $b_n^\star$, $\mathbf{d}_n$, and $\mathbf{g}_n$ using \eqref{eq:optimal_beam}, \eqref{eq:proxy_channel_vector}, and \eqref{eq:geometry_vector}
+\State Fit all feature normalizers on the fitting partition only
+\State \textbf{Stage 1: synthetic-data encoder}
+\For{$e=1$ to $T_{\mathrm{D}}$}
+    \State Compute $\mathbf{z}_{n,\mathrm{D}}$ via \eqref{eq:proxy_hidden_1}--\eqref{eq:proxy_embedding}
+    \State Minimize $\mathcal{L}_{\mathrm{CE}}^{(\mathrm{D})}$ and update $\boldsymbol{\Theta}_{\mathrm{D}}$ with AdamW
+\EndFor
+\State Retain $E_{\mathrm{D}}(\mathbf{d}_n)=\mathbf{z}_{n,\mathrm{D}}$
+\State \textbf{Stage 2: image encoder}
+\For{$e=1$ to $T_{\mathrm{I}}$}
+    \State Compute $\mathbf{z}_{n,\mathrm{I}}^{(0)}$ and $\mathbf{z}_{n,\mathrm{I}}$ via \eqref{eq:efficientnet_embedding}--\eqref{eq:image_feature}
+    \State Minimize $\mathcal{L}_{\mathrm{CE}}^{(\mathrm{I})}$ and update $\boldsymbol{\Theta}_{\mathrm{I}}$ with AdamW
+\EndFor
+\State Retain $E_{\mathrm{I}}(\mathbf{I}_n)=\mathbf{z}_{n,\mathrm{I}}^{(0)}$
+\State \textbf{Stage 3: image--synthetic-data fusion}
+\State Freeze $\boldsymbol{\Theta}_{\mathrm{I}}^\star$ and $\boldsymbol{\Theta}_{\mathrm{D}}^\star$
+\For{$e=1$ to $T_{\mathrm{ID}}$}
+    \State Form $\mathbf{z}_{n,\mathrm{ID}}^{(0)}=[\mathbf{z}_{n,\mathrm{I}}^{(0)};\mathbf{z}_{n,\mathrm{D}}]$
+    \State Compute $\mathbf{z}_{n,\mathrm{ID}}$ via \eqref{eq:image_proxy_fusion_1}--\eqref{eq:image_proxy_embedding}
+    \State Minimize $\mathcal{L}_{\mathrm{CE}}^{(\mathrm{ID})}$ and update $\boldsymbol{\Theta}_{\mathrm{ID}}$ with AdamW
+\EndFor
+\State \textbf{Stage 4: geometry-guided late fusion}
+\State Freeze $\boldsymbol{\Theta}_{\mathrm{ID}}^\star$
+\For{$e=1$ to $T_{\mathrm{IDG}}$}
+    \State Compute $\mathbf{z}_{n,\mathrm{G}}$ via \eqref{eq:geometry_encoder_1}--\eqref{eq:geometry_embedding}
+    \State Form $\mathbf{z}_{n,\mathrm{IDG}}^{(0)}=[\mathbf{z}_{n,\mathrm{ID}};\mathbf{z}_{n,\mathrm{G}}]$
+    \State Compute $\mathbf{o}_{n}^{(\mathrm{IDG})}$ via \eqref{eq:final_fusion_1}--\eqref{eq:final_beam_logits}
+    \State Minimize \eqref{eq:label_smoothing_loss}; clip the gradient norm to $1.0$ and update $\boldsymbol{\Theta}_{\mathrm{IDG}}$
+    \State Evaluate \eqref{eq:top_k_accuracy} on validation data and retain the checkpoint with the best Top-1 accuracy
+\EndFor
+\State \Return $\boldsymbol{\Theta}_{\mathrm{I}}^\star,\boldsymbol{\Theta}_{\mathrm{D}}^\star,\boldsymbol{\Theta}_{\mathrm{ID}}^\star,\boldsymbol{\Theta}_{\mathrm{IDG}}^\star$
+\end{algorithmic}
+\end{algorithm}
+
+For performance evaluation, let $\mathcal{T}_{n,k}$ contain the $k$ classes with the highest predicted probabilities. The Top-$k$ beam accuracy is
+\begin{equation}
+    \operatorname{Acc@}k = \frac{100}{N_{\mathrm{te}}}\sum_{n=1}^{N_{\mathrm{te}}}
+    \mathbf{1}\!\left(b_n^{\star}\in\mathcal{T}_{n,k}\right), \label{eq:top_k_accuracy}
+\end{equation}
+where $k\in\{1,3,5\}$. The minimum beam-index error among the Top-$k$ predictions is $d_{n,k}=\min_{q\in\mathcal{T}_{n,k}}\left|q-b_n^{\star}\right|$. Using the tolerance parameter $\Delta_{\mathrm{DBA}}=5$, the distance-based beam accuracy is
+\begin{equation}
+\begin{split}
+    \operatorname{DBA@}k
+    =
+    \frac{100}{N_{\mathrm{te}}}
+    \sum_{n=1}^{N_{\mathrm{te}}}
+    \left[
+        1-
+        \min
+        \left(
+            \frac{d_{n,k}}
+            {\Delta_{\mathrm{DBA}}},
+            1
+        \right)
+    \right].
+\end{split}
+\label{eq:dba_metric}
+\end{equation}
+
+The metric in \eqref{eq:dba_metric} uses ordinary numerical beam-index distance and does not apply circular distance between the first and last codebook entries.
+
+\subsection{Inference-Time Beam Recommendation}
+\label{subsec:inference_procedure}
+
+\begin{algorithm}[H]
+\caption{Inference-Time Top-$k$ Beam Recommendation}
+\label{alg:beam_recommendation}
+\small
+\begin{algorithmic}[1]
+\Require RGB frame $\mathbf{I}_n$, position tuple $(x_n,y_n)$, trained $E_{\mathrm{I}},E_{\mathrm{D}},E_{\mathrm{G}},F_{\mathrm{ID}},F_{\mathrm{cls}}$, fitting-set normalizers, shortlist size $k$
+\Ensure Ordered shortlist $\mathcal{T}_{n,k}$ and associated confidence scores
+\State Apply the evaluation-time image transformation; construct $\mathbf{d}_n$ and $\mathbf{g}_n$ using \eqref{eq:proxy_channel_vector} and \eqref{eq:geometry_vector}
+\State Normalize $\mathbf{d}_n$ and $\mathbf{g}_n$ using the fitting-set statistics
+\State $\mathbf{z}_{n,\mathrm{I}}^{(0)}\gets E_{\mathrm{I}}(\mathbf{I}_n)$; $\mathbf{z}_{n,\mathrm{D}}\gets E_{\mathrm{D}}(\mathbf{d}_n)$
+\State $\mathbf{z}_{n,\mathrm{ID}}\gets F_{\mathrm{ID}}([\mathbf{z}_{n,\mathrm{I}}^{(0)};\mathbf{z}_{n,\mathrm{D}}])$
+\State $\mathbf{z}_{n,\mathrm{G}}\gets E_{\mathrm{G}}(\mathbf{g}_n)$
+\State $\mathbf{o}_{n}^{(\mathrm{IDG})}\gets F_{\mathrm{cls}}([\mathbf{z}_{n,\mathrm{ID}};\mathbf{z}_{n,\mathrm{G}}])$
+\State $\widehat{\boldsymbol{\pi}}_n\gets\operatorname{softmax}(\mathbf{o}_{n}^{(\mathrm{IDG})})$
+\State Sort beam indices by decreasing $\widehat{\pi}_{n,q}$ and retain the first $k$
+\State \Return $\mathcal{T}_{n,k}$ and $\{\widehat{\pi}_{n,q}:q\in\mathcal{T}_{n,k}\}$
+\end{algorithmic}
+\end{algorithm}
+
+In a deployed setting, the receiver subjects every new UAV observation to the exact same deterministic preprocessing pipeline utilized during training, carefully applying the fixed fitting-set normalizers to prevent data leakage. The output softmax probabilities act as ranking scores rather than perfectly calibrated link-quality estimates. The system first tests the beam with the highest ranking in the air. If the received power falls below a required threshold, the remaining candidates in the sorted shortlist $\mathcal{T}_{n,k}$ serve as a tight refinement set. 
+
+This fallback protocol directly links our Top-$k$ and distance-based accuracy (DBA) metrics to real-world latency constraints, demonstrating how the system can bypass a full 32-beam exhaustive sweep even when the absolute Top-1 prediction misses.
+
+\FloatBarrier
+
+
+% \section{Methodology}
+% \label{sec:methodology}
+
+% \subsection{System Model and Beam-Label Construction}
+% We consider the real-world UAV link used in DeepSense~6G Scenario~23. The stationary unit contains an RGB camera and a 16-element phased-array receiver operating in the 60-GHz band, while the drone carries a quasi-omnidirectional transmitter, GPS receiver, and inertial sensors \cite{charan2022drone,alkhateeb2023deepsense}. Let $\mathcal{F}=\{\mathbf{f}_q\}_{q=0}^{Q-1}$ denote the receiver codebook. For sample $i$, the optimal beam is the codeword that maximizes the measured receive power,
+% \begin{equation}
+%  y_i=\arg\max_{q\in\{0,\ldots,Q-1\}} P_{i,q}.
+%  \label{eq:beam-label}
+% \end{equation}
+% The raw measurement uses an oversampled 64-beam sweep. Following the reference study, every alternate power entry is retained to obtain $Q=32$ effective candidates before applying \eqref{eq:beam-label}. When the task CSV already provides the resulting beam label, its one-based index is converted to zero-based form after range validation; no pairwise floor-division heuristic is applied.
+
+% Each learning instance is
+% \begin{equation}
+%  \mathcal{S}_i=(\mathbf{I}_i,\mathbf{g}_i,\mathbf{c}_i,y_i),
+% \end{equation}
+% where $\mathbf{I}_i$ is the RGB frame, $\mathbf{g}_i$ is a geometry-and-motion vector, and $\mathbf{c}_i$ is the geometry-derived proxy-channel vector. The classifier $f_{\boldsymbol{\Theta}}$ produces logits $\mathbf{z}_i\in\mathbb{R}^{32}$ and posterior scores $\mathbf{p}_i=\operatorname{softmax}(\mathbf{z}_i)$.
+
+% \subsection{Dataset Alignment and Preprocessing}
+% Image and position tables are joined through their common sample index, and rows with unresolved images or missing position records are excluded before training. The fixed task partitions contain 6,832 training, 3,416 validation, and 1,139 test examples. After hyperparameter selection, the training and validation portions are combined into 10,248 fitting samples, while the 1,139-example official test partition is retained for evaluation. The output layer contains all 32 codebook candidates; 29 beam classes are observed in the aligned fixed split. Fig.~\ref{fig:beam_position} visualizes the spatial beam-label structure without assuming that position uniquely determines the optimal beam.
+
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=0.5\textwidth]{figures/beam_position_map.png}
+%     \caption{Spatial beam-label structure in the aligned Scenario~23 data. Each point denotes a normalized drone position, and color denotes the corresponding one-based beam number.}
+%     \label{fig:beam_position}
+% \end{figure}
+
+% For training, each image is resized to $256\times256$, randomly cropped to $224\times224$ with scale in $[0.90,1.00]$, perturbed using mild brightness, contrast, saturation, and hue jitter, and randomly rotated within $\pm5^{\circ}$. Random erasing is applied with probability $0.10$. Evaluation uses deterministic resizing followed by a $224\times224$ center crop. RGB values are mapped to $[-1,1]$ using channel-wise mean and standard deviation of $0.5$. Horizontal flipping is omitted because left--right orientation carries beam-direction information.
+
+% \subsection{Train--Test Data-Drift Audit}
+% \label{subsec:drift}
+% The fixed fitting and official test partitions are also compared feature by feature to determine whether the evaluation trajectory follows the same distribution as the fitting data.
+
+% \begin{figure}[h]
+% \centering
+% \begin{minipage}{\columnwidth}
+% \footnotesize
+% \refstepcounter{stagedalgorithm}
+% \label{alg:drift_audit}
+% \hrule
+% \vspace{2pt}
+% \noindent\textbf{Algorithm \thestagedalgorithm}\quad Train--Test Data-Drift Audit
+% \vspace{2pt}
+% \hrule
+% \vspace{2pt}
+% \begin{algorithmic}
+% \REQUIRE $\mathcal{D}_{\mathrm{fit}}$, $\mathcal{D}_{\mathrm{test}}$, shared numerical features $\mathcal{V}$
+% \ENSURE Ranked drift report $\mathcal{R}$ and label divergence $D_{\mathrm{JS}}$
+% \STATE Initialize $\mathcal{R}\leftarrow\varnothing$
+% \FOR{each feature $v\in\mathcal{V}$}
+%     \STATE Remove missing and nonfinite values from both partitions
+%     \STATE Form ten quantile bins from $\mathcal{D}_{\mathrm{fit}}(v)$
+%     \STATE Compute PSI, two-sample KS, and standardized mean shift
+%     \STATE Assign low, moderate, or high drift using the PSI thresholds
+%     \STATE Append the feature metrics and drift level to $\mathcal{R}$
+% \ENDFOR
+% \STATE Sort $\mathcal{R}$ by descending PSI and then descending KS
+% \STATE Compute $D_{\mathrm{JS}}$ from the two beam-label histograms
+% \RETURN $\mathcal{R}$ and $D_{\mathrm{JS}}$
+% \end{algorithmic}
+% \vspace{2pt}
+% \hrule
+% \end{minipage}
+% \end{figure}
+
+% For each of the 26 shared numerical features, we compute the population stability index (PSI), the two-sample Kolmogorov--Smirnov (KS) statistic, and the standardized mean shift. We use the operational PSI bands $\mathrm{PSI}<0.10$ (low), $0.10\leq\mathrm{PSI}<0.25$ (moderate), and $\mathrm{PSI}\geq0.25$ (high). The audit identifies two high-drift motion features, speed (PSI $=0.473$, KS $=0.273$) and $\Delta x$ (PSI $=0.308$, KS $=0.128$), while $\Delta y$ is at the moderate/high boundary (PSI $=0.249$, KS $=0.131$). The other 23 features are in the low-drift band; for example, heading, $\sin(\mathrm{heading})$, and $xy$ have PSI values below $0.025$. The beam-label distributions remain similar, with a Jensen--Shannon divergence of $0.0081$. Thus, the detected shift is concentrated in inter-frame motion rather than in the complete geometry/proxy feature space or the label marginal. This distinction is important when interpreting test performance: the fixed split tests robustness to a different motion profile, but it should not be described as evidence of unrestricted cross-scenario generalization. Algorithm~\ref{alg:drift_audit} formalizes the audit implemented in the updated pipeline.
+
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=0.5\textwidth]{figures/data_drift_top_features.png}
+%     \caption{Train--test distributions of the six features with the largest PSI values. Speed and $\Delta x$ exhibit high drift, $\Delta y$ is moderate, and the remaining displayed geometry features show low drift.}
+%     \label{fig:data_drift}
+% \end{figure}
+
+% \subsection{Staged Training Procedure}
+% Algorithm~\ref{alg:staged_training} specifies the fitting schedule, while Algorithm~\ref{alg:drift_audit} specifies the split audit. The schedule addresses a pronounced representational imbalance: the pretrained image branch produces a 1,536-dimensional embedding, whereas the proxy and geometry inputs contain only 11 and 15 engineered coordinates. Under unrestricted joint optimization, improvements can conflate modality-specific representation learning, backbone adaptation, and fusion capacity. We instead train image and proxy branches against identical beam labels, discard their auxiliary classifiers, and expose the fusion head to task-relevant but fixed representations.
+
+% The image--proxy stage therefore estimates the incremental value of cross-modal interaction without additional encoder adaptation. The final geometry stage is intentionally diagnostic: the image--proxy network remains fixed while the geometry encoder and final classifier are trained. An improvement would indicate residual predictive structure accessible to the chosen geometry basis under this schedule; a null or negative change indicates no observed benefit in the present optimization and split, but it does not prove that geometry is universally redundant. Repeated seeds, alternative fusion operators, and trajectory-disjoint evaluation would be required to separate representational redundancy from optimization variance. 
+
+% \begin{figure}[h]
+% \centering
+% \begin{minipage}{\columnwidth}
+% \footnotesize
+% \refstepcounter{stagedalgorithm}
+% \label{alg:staged_training}
+% \hrule
+% \vspace{2pt}
+% \noindent\textbf{Algorithm \thestagedalgorithm}\quad Training Procedure of the Proposed Predictor
+% \vspace{2pt}
+% \hrule
+% \vspace{2pt}
+% \begin{algorithmic}
+% \REQUIRE $\mathcal{D}_{\mathrm{fit}}$, $\mathcal{D}_{\mathrm{test}}$, and $Q$ beams
+% \ENSURE Trained $f_{\boldsymbol{\Theta}}$ and Top-$k$ scores
+% \STATE Align image and position records by sample index
+% \STATE Construct $y_i$, $\mathbf{g}_i$, and $\mathbf{c}_i$ using \eqref{eq:beam-label}--\eqref{eq:proxy_channel_vector}
+% \STATE Fit all normalization parameters using $\mathcal{D}_{\mathrm{fit}}$ only
+% \FOR{$e=1$ to $20$}
+%     \STATE Update the image encoder and auxiliary head
+% \ENDFOR
+% \FOR{$e=1$ to $100$}
+%     \STATE Update the proxy encoder and auxiliary head
+% \ENDFOR
+% \STATE Remove the auxiliary heads and freeze the image and proxy encoders
+% \FOR{$e=1$ to $20$}
+%     \STATE Update the image--proxy fusion head
+% \ENDFOR
+% \STATE Freeze the learned image--proxy network
+% \FOR{$e=1$ to $32$}
+%     \STATE Update the geometry encoder and final head using smoothed cross-entropy, cosine annealing, and gradient clipping
+% \ENDFOR
+% \STATE Evaluate $f_{\boldsymbol{\Theta}}$ on $\mathcal{D}_{\mathrm{test}}$ for $k\in\{1,3,5\}$
+% \RETURN $f_{\boldsymbol{\Theta}}$ and $\operatorname{Acc@}k$
+% \end{algorithmic}
+% \vspace{2pt}
+% \hrule
+% \end{minipage}
+% \end{figure}
+
+% All normalizers are fitted only on $\mathcal{D}_{\mathrm{fit}}$ to avoid test leakage, and the drift audit is executed before interpreting the reported test accuracy.
+
+
+% \subsection{Inference-Time Beam Recommendation}
+% After training, the network returns an ordered Top-$k$ candidate list that can be followed by a short radio refinement sweep. 
+
+% \begin{figure}[h]
+% \centering
+% \begin{minipage}{\columnwidth}
+% \scriptsize
+% \refstepcounter{stagedalgorithm}
+% \label{alg:beam_recommendation}
+% \hrule
+% \vspace{1pt}
+% \noindent\textbf{Algorithm \thestagedalgorithm}\quad Inference-Time Top-$k$ Beam Recommendation
+% \vspace{1pt}
+% \hrule
+% \vspace{1pt}
+% \begin{algorithmic}[1]
+% \REQUIRE $\mathbf{I}_i$, $(x_i,y_i^{\mathrm{pos}})$, encoders, normalizers, shortlist size $k$
+% \ENSURE Ordered beam shortlist $\mathcal{B}^{(k)}_i$ and confidence scores
+% \STATE Preprocess $\mathbf{I}_i$; construct and normalize $\mathbf{g}_i$, $\mathbf{c}_i$
+% \STATE Compute $\mathbf{h}_{I}=E_I(\mathbf{I}_i)$, $\mathbf{h}_{C}=E_C(\mathbf{c}_i)$, and $\mathbf{h}^{IP}=F_{IP}([\mathbf{h}_{I};\mathbf{h}_{C}])$
+% \IF{the deployed checkpoint uses the full-fusion head}
+%     \STATE Compute $\mathbf{h}_{G}=E_G(\mathbf{g}_i)$ and $\mathbf{z}_i=F_O([\mathbf{h}^{IP};\mathbf{h}_{G}])$
+% \ELSE
+%     \STATE Compute $\mathbf{z}_i$ using the image--proxy classification head
+% \ENDIF
+% \STATE Sort $\operatorname{softmax}(\mathbf{z}_i)$ in descending order
+% \RETURN first $k$ beams as $\mathcal{B}^{(k)}_i$ with scores
+% \end{algorithmic}
+% \vspace{1pt}
+% \hrule
+% \end{minipage}
+% \end{figure}
+
+% Algorithm~\ref{alg:beam_recommendation} gives the inference interface. For each new UAV observation, the receiver uses one RGB frame and the corresponding position tuple to construct the same image crop, geometry vector, and proxy-channel vector used during training. The fitting-set normalizers are then reused unchanged, ensuring that deployment-time scaling is identical to the reported evaluation protocol. The softmax output is used primarily as a ranking score rather than as a calibrated link-quality estimate. In a practical beam-management loop, the first ranked beam can be tested immediately; if its received power is insufficient, the remaining Top-$k$ candidates provide a compact refinement set without sweeping the full 32-beam codebook. Thus Top-1 accuracy measures immediate beam selection, whereas Top-3 and Top-5 accuracy quantify how often a short recovery sweep still contains the optimal beam. The candidate list can also support confidence-aware operation: a small gap between the two highest scores may trigger additional probing, while a missing or corrupted modality should fall back to the corresponding unimodal head rather than forcing static concatenation.
+
+
+\section{Experimental Setup}
+\label{sec:experimental_setup}
+
+\subsection{Reproducibility and Data Protocol}
+All experiments were executed in Python with PyTorch and the \texttt{timm} implementation of EfficientNet on a CUDA-enabled Google Colab runtime. The pseudorandom seed was fixed at 42. We retained the aligned partitioning defined in Section~\ref{sec:preprocessing}: 6,832 training samples, 3,416 validation samples, and 1,139 official evaluation samples. After architectural and hyperparameter choices had been established, the two development partitions were combined into the 10,248-sample fitting set used by Algorithm~\ref{alg:staged_training}. Mini-batches contained 16 observations. Stochastic augmentation was restricted to the fitting images, whereas evaluation used deterministic resizing and center cropping; likewise, geometry standardization and proxy-feature min--max scaling were estimated exclusively from the fitting data. One protocol limitation must be stated explicitly: the reported epoch sweeps monitored the official evaluation partition when retaining checkpoints. Model selection and performance estimation are therefore not statistically independent, and the reported scores should be read as best-observed fixed-partition results rather than unbiased estimates of post-selection generalization. Section~\ref{subsec:validity} returns to this limitation and specifies the validation protocol required for a definitive comparison.
+
+\subsection{Optimization Protocol}
+Optimization followed the staged decomposition in Algorithm~\ref{alg:staged_training}, with a batch size of 16 throughout. The image-only branch was adapted for 20 epochs using AdamW, with learning rates of $5\times10^{-5}$ for the unfrozen backbone and $3\times10^{-4}$ for its task head. The synthetic-data MLP was trained independently for 100 epochs with learning rate $3\times10^{-4}$ and weight decay $10^{-3}$. We then optimized the image--proxy fusion head for 20 epochs while holding both pretrained encoders fixed, using an AdamW learning rate of $3\times10^{-4}$ and weight decay $10^{-4}$. Finally, the geometry-guided head was trained for 32 epochs with learning rate $4\times10^{-4}$, weight decay $10^{-4}$, cosine annealing, and a gradient-norm bound of 1.0. This block-wise schedule is central to the interpretation of the ablation: each later stage measures the incremental utility available to a newly introduced fusion block under fixed upstream representations, rather than conflating that utility with unrestricted end-to-end readaptation.
+
+% \subsection{Loss and Evaluation Metrics}
+% For the final stage, cross-entropy with label smoothing $\epsilon=0.03$ is used:
+% \begin{equation}
+%  \mathcal{L}_{\mathrm{CE}}=-\frac{1}{N}\sum_{i=1}^{N}\sum_{q=0}^{Q-1}
+%  \left[(1-\epsilon)\mathbb{1}(q=y_i)+\frac{\epsilon}{Q}\right]\log p_{i,q}.
+%  \label{eq:ce}
+% \end{equation}
+% Performance is reported using Top-$k$ accuracy for $k\in\{1,3,5\}$,
+% \begin{equation}
+%  \operatorname{Acc@}k=\frac{100}{N}\sum_{i=1}^{N}
+%  \mathbb{1}\!\left[y_i\in\operatorname{TopK}(\mathbf{p}_i,k)\right].
+%  \label{eq:topk}
+% \end{equation}
+% Top-1 measures exact beam selection, whereas Top-3 and Top-5 quantify the probability that a short refinement sweep contains the optimal beam.
+
+\section{Results and Discussion}
+\label{sec:results}
+
+\subsection{Ablation of the Input Representations}
+
+Table~\ref{tab:ablation_results} compares four independently stored checkpoints on the same fixed evaluation partition. The proxy-only branch obtains 60.32\% Top-1 accuracy, demonstrating that the deterministic position-derived basis is strongly predictive of the beam labels along this trajectory. This association should not be interpreted as recovery of a measured propagation channel. Image-only inference reaches 85.43\%, exceeding proxy-only inference by 25.11 percentage points and establishing visual context as the stronger standalone representation under the present split. The ablation therefore separates two claims that are often conflated: structured position lifting carries useful predictive information, but scene appearance supplies most of the unimodal discriminative power.
+
+\begin{table}[h]
+\caption{Trained Component Ablation on the Fixed Evaluation Partition}
+\label{tab:ablation_results}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.0pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{@{}llcccc@{}}
+\hline
+\textbf{Variant} & \textbf{Omitted} & \textbf{Top-1} & \textbf{Drop} & \textbf{Top-3} & \textbf{Top-5} \\
+\hline
+Proxy only & RGB & 60.32 & 26.25 & 91.04 & 97.72 \\
+Image only & Proxy & 85.43 & 1.14 & 99.56 & 99.82 \\
+Image + proxy & Geometry & \textbf{86.57} & \textbf{0.00} & \textbf{99.65} & \textbf{99.91} \\
+Full fusion & None & 86.39 & 0.18 & 99.30 & 99.82 \\
+\hline
+\end{tabular}
+\end{table}
+
+The image--proxy checkpoint provides the strongest observed ranking performance: 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy (Fig.~\ref{fig:ablation_topk}). Its advantage over image-only inference is modest at exact selection, but the near-saturated Top-3 and Top-5 values show that the remaining uncertainty is concentrated within a very short ranked candidate list.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/results_ablation_topk.png}
+    \caption{Ablation of the four implemented input configurations. The image--proxy model gives the strongest best-observed result across all three candidate-list sizes.}
+    \label{fig:ablation_topk}
+\end{figure}
+
+
+Relative to image-only inference, fusion improves Top-1 accuracy by 1.14 percentage points and Top-3 and Top-5 accuracy by 0.09 points each. On 1,139 evaluation records, the reported Top-3 and Top-5 rates correspond to approximately four and one candidate-set misses, respectively. Thus, although exact beam classification remains imperfect, the learned ranking excludes the correct beam from a three- or five-element shortlist only rarely on this partition. This is evidence of candidate-set compression, not yet evidence of end-to-end access-time reduction, because radio confirmation and switching overhead were not measured.
+
+Adding the explicit Geometric--Kinematic branch does not improve the best image--proxy checkpoint: Top-1 accuracy decreases by 0.18 percentage points, while Top-3 decreases from 99.65\% to 99.30\%. With a single seeded run, this difference is descriptive rather than statistically resolvable. Its direction is nevertheless consistent with two plausible mechanisms. First, the proxy already encodes range, direction, and nonlinear functions of position, leaving the late geometry branch partly redundant. Second, the branch includes speed and displacement variables that exhibit the largest train--test shifts in the drift audit. The present evidence therefore favors the more compact image--proxy model for this split, while remaining agnostic about whether geometry would become useful under alternative optimization, repeated seeds, or trajectory-disjoint evaluation.
+
+Table~\ref{tab:feature_suppression} complements retrained-model ablation with post-hoc interventions applied to the selected image--proxy checkpoint. The distinction is essential. Ablation compares models optimized with different input sets; intervention probes the response of one fixed decision function to inputs that may lie outside its training support. Relative to the clean 86.57\% Top-1 result, zeroing all 11 proxy coordinates produces a 78.05-point loss, while replacing the image with a black frame produces a 41.97-point loss. The 2.46-point decrease under the prescribed NLOS-like transformation establishes tolerance only to that synthetic transformation, not to the distribution of physical NLOS channels. Group-level intervention is appropriate because the proxy coordinates in \eqref{eq:proxy_channel_vector} are correlated deterministic transformations of a common $(x,y)$ record and therefore do not constitute independent sensing variables.
+
+\begin{table}[t]
+\caption{Feature-Group Suppression Sensitivity of the Image--Proxy Predictor}
+\label{tab:feature_suppression}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{lccc}
+\hline
+\textbf{Suppressed or Degraded Cue} & \textbf{Top-1} & \textbf{Drop} & \textbf{Retained} \\
+\hline
+None (clean input) & 86.57 & 0.00 & 100.0\% \\
+Visual content (black frame) & 44.60 & 41.97 & 51.5\% \\
+Visual intensity (25\% brightness) & 54.08 & 32.49 & 62.5\% \\
+Proxy vector (all 11 entries zeroed) & 8.52 & \textbf{78.05} & 9.8\% \\
+Proxy structure (NLOS-like shift) & 84.11 & 2.46 & 97.2\% \\
+Proxy precision (noise, $\sigma=0.1$) & 64.53 & 22.04 & 74.5\% \\
+\hline
+\end{tabular}
+\end{table}
+
+
+Fig.~\ref{fig:feature_suppression_drop} reveals a marked asymmetry in the sensitivity of the joint classifier. Complete proxy suppression is almost twice as damaging as image suppression, whereas the specified NLOS-like transformation retains 97.2\% of clean-input accuracy. These magnitudes characterize the local behavior of the trained fusion interface under the chosen interventions; they do not, by themselves, order the intrinsic information content of the two modalities.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/results_feature_suppression_drop.png}
+    \caption{Grouped input-intervention sensitivity of the selected image--proxy predictor. Bar length denotes the Top-1 loss relative to the clean 86.57\% result; parenthetical values report the retained fraction of clean accuracy.}
+    \label{fig:feature_suppression_drop}
+\end{figure}
+
+That qualification is supported by the independently trained image branch, which remains accurate without proxy input. The catastrophic response to an all-zero proxy instead indicates that the joint decision surface has encoded a strong dependence on the expected proxy manifold and lacks an explicit mechanism for recognizing modality absence. In other words, the failure is architectural and distributional: an invalid input is processed as though it were a valid low-valued observation.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figures/results_candidate_reliability.png}
+    \caption{Candidate-list reliability. (a) Correct-beam retention and (b) residual miss probability on a logarithmic scale. For image--proxy fusion, the miss probability decreases from 13.43\% at $k=1$ to 0.35\% at $k=3$ and 0.09\% at $k=5$.}
+    \label{fig:candidate_reliability}
+\end{figure}
+
+Fig.~\ref{fig:candidate_reliability} recasts the same ranking behavior as candidate-set reliability. For image--proxy fusion, increasing $k$ from one to three resolves 97.4\% of the Top-1 misses on this partition, and adding two further candidates reduces the residual miss probability to 0.09\%. Proxy-only inference also benefits from shortlisting, but its 2.28\% Top-5 miss probability is more than 25 times the image--proxy value. These results quantify coverage of the learned shortlist, not realized protocol gain. Nevertheless, they justify a testable two-stage design in which the network proposes a compact ordered set and the receiver performs final over-the-air verification.
+
+\subsection{Controlled Input-Stress Evaluation}
+
+Nominal accuracy does not establish that a multimodal classifier will degrade gracefully when a sensor becomes unreliable. Table~\ref{tab:stress_results} therefore evaluates deterministic test-time perturbations spanning two qualitatively different failure families: visual degradation (a black frame and 25\% brightness) and proxy degradation (complete suppression, the prescribed NLOS-like transformation, and additive Gaussian noise with standard deviation 0.1). These experiments are controlled diagnostics of the learned decision function. They should not be interpreted as empirical models of naturally occurring blockage, NLOS propagation, or sensor failure.
+
+\begin{table}[h]
+\caption{Top-1 Accuracy Under Controlled Test-Time Perturbations}
+\label{tab:stress_results}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.4pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular}{lccc}
+\hline
+\textbf{Condition} & \textbf{Proxy} & \textbf{Image} & \textbf{Image+Proxy} \\
+\hline
+Clean input & 60.32 & 85.43 & \textbf{86.57} \\
+Black image & \textbf{60.32} & 23.18 & 44.60 \\
+25\% image brightness & \textbf{60.32} & 25.37 & 54.08 \\
+Zeroed proxy vector & 4.83 & \textbf{85.43} & 8.52 \\
+NLOS-like perturbation & 31.43 & \textbf{85.43} & 84.11 \\
+Proxy noise, $\sigma=0.1$ & 17.56 & \textbf{85.43} & 64.53 \\
+\hline
+\end{tabular}
+\end{table}
+
+
+The heatmap in Fig.~\ref{fig:robustness_heatmap} shows that the two branches exhibit different failure signatures. A black frame reduces image-only accuracy to 23.18\%, while fusion retains 44.60\%; at 25\% brightness, the corresponding values are 25.37\% and 54.08\%. The proxy branch therefore contributes genuine fallback information under visual degradation. Yet fusion does not recover the 60.32\% proxy-only baseline when the image becomes wholly uninformative, indicating that static concatenation has produced cross-modal co-adaptation rather than an input-quality-aware routing policy.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.94\columnwidth]{figures/results_robustness_heatmap.png}
+    \caption{Top-1 accuracy under controlled test-time perturbations. Boldface identifies the strongest evaluated input configuration for each condition.}
+    \label{fig:robustness_heatmap}
+\end{figure}
+
+The reciprocal failure is substantially more severe. Suppressing the proxy reduces fused accuracy from 86.57\% to 8.52\%, despite the intact image-only checkpoint remaining at 85.43\%. Because an all-zero proxy lies outside the normal joint feature manifold and the fusion head was not exposed to modality dropout, the result diagnoses brittleness of the deployed interface rather than loss of visual information. Gaussian proxy noise yields the same qualitative conclusion at lower severity, reducing fused accuracy to 64.53\%. In contrast, the prescribed NLOS-like transformation causes only a 2.46-point decrease because the unmodified image branch continues to provide a strong decision signal.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.94\columnwidth]{figures/results_accuracy_retention.png}
+    \caption{Normalized Top-1 accuracy retained under input stress. Unaffected model--condition pairs remain at 100\% and serve as internal controls.}
+    \label{fig:accuracy_retention}
+\end{figure}
+
+Fig.~\ref{fig:accuracy_retention} normalizes each perturbation by the corresponding model's clean accuracy. Image--proxy fusion retains 62.5\% of its baseline performance under low brightness and 74.5\% under proxy noise, but only 9.8\% after proxy suppression. Fig.~\ref{fig:fusion_fallback_gap} imposes a more operational reference: the stronger independently trained unimodal predictor available in each condition. Under this criterion, fusion is advantageous only for clean inputs, where its margin is 1.14 points; every evaluated perturbation reverses that ordering.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/results_fusion_fallback_gap.png}
+    \caption{Fusion margin relative to the stronger independently trained unimodal fallback for each input condition. Positive values favor fusion; negative values quantify the penalty of static fusion.}
+    \label{fig:fusion_fallback_gap}
+\end{figure}
+
+The fallback deficit is 15.72 points for a black frame, 6.24 points at 25\% brightness, and 76.91 points when the proxy is suppressed. Even the comparatively mild NLOS-like transformation leaves fusion 1.32 points below the unchanged image-only branch. Static feature concatenation therefore cannot be assumed to route decisions toward the healthier modality. The observed failure pattern motivates three concrete mechanisms for subsequent evaluation: explicit modality-presence indicators, branch-wise reliability or uncertainty estimates, and stochastic modality masking during training.
+
+
+\subsection{Explainable Multimodal Attribution Analysis}
+\label{subsec:xai}
+
+To quantify how the measured joint performance is distributed across input groups, we use performance-based group Shapley values over the complete evaluation partition. Let $A(S)$ denote Top-1 accuracy when only the subset $S$ is available, let $\mathcal{M}=\{I,P\}$ represent the image and proxy groups, and define the empty coalition by random 32-class selection, $A(\varnothing)=100/32=3.125\%$. The attribution assigned to group $m$ is
+\begin{equation}
+ \phi_m=\sum_{S\subseteq\mathcal{M}\setminus\{m\}}
+ \frac{|S|!(|\mathcal{M}|-|S|-1)!}{|\mathcal{M}|!}
+ \left[A(S\cup\{m\})-A(S)\right].
+ \label{eq:group_shapley}
+\end{equation}
+Unlike pixel-level saliency, this construction attributes the measured utility of complete sensing branches and allocates their interaction according to the Shapley axioms. It is reproducible from full-partition coalition scores and does not depend on a selectively chosen image. Its scope is functional rather than causal: $\phi_m$ describes how prediction performance changes across the evaluated coalitions, not the physical effect of intervening on a sensor.
+
+Fig.~\ref{fig:xai_global_shapley} assigns 54.28 percentage points to the image group and 29.17 points to the proxy group. These quantities are interaction-aware allocations of the 86.57\% joint result, not standalone accuracies. Relative to the 3.125\% chance baseline, vision accounts for approximately 65.0\% of the attributable performance and the proxy for 35.0\%. The decomposition is therefore consistent with the clean-input ablation: visual context is dominant, while structured position lifting remains materially contributive.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/xai_global_group_shapley.png}
+    \caption{Clean-input group-Shapley decomposition of Top-1 accuracy. Image and proxy contribute 54.28 and 29.17 percentage points beyond the 3.125\% chance baseline, respectively, and recover the 86.57\% joint result.}
+    \label{fig:xai_global_shapley}
+\end{figure}
+
+This agreement between ablation and attribution is important because the two analyses answer different questions. Ablation measures the performance of separately optimized input configurations, whereas group Shapley allocates the performance of the joint predictor across coalition values. Their consistent ordering strengthens the conclusion that the proxy complements, but does not supersede, visual information on the clean partition.
+
+\begin{figure}[!t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/xai_conditioned_attribution_shift.png}
+    \caption{Corruption-conditioned group-Shapley diagnostics. (a) Signed modality contributions, where a negative value indicates that the corrupted branch reduces coalition accuracy. (b) Image-minus-proxy attribution dominance for the corresponding conditions.}
+    \label{fig:xai_conditioned_shapley}
+\end{figure}
+
+The corruption-conditioned decomposition in Fig.~\ref{fig:xai_conditioned_shapley} exposes a structured redistribution of model reliance. With a black image, the image attribution contracts from 54.3 to 2.2 points and the proxy attribution rises to 39.3 points; at 25\% brightness, the corresponding values are 8.0 and 43.0 points. Conversely, a suppressed proxy receives a strongly negative attribution of $-37.6$ points, and Gaussian proxy noise yields $-3.2$ points. The negative values are diagnostically important: the corrupted branch is not merely ignored but actively moves the joint predictor away from the decision supported by the intact image branch. Under the prescribed NLOS-like transformation, the image contribution rises to 67.5 points and stabilizes the joint result. This attribution shift connects the aggregate stress-test losses to a modality-level failure mechanism and provides direct motivation for quality-gated or uncertainty-weighted fusion.
+
+\subsection{Distance-Based Accuracy (DBA) Analysis}
+\label{subsec:dba}
+
+Exact-match Top-$k$ accuracy treats all excluded targets identically, irrespective of whether the retained candidates lie adjacent to or far from the target in the numerical beam ordering. We therefore supplement it with Distance-Based Accuracy (DBA), which assigns linearly decaying credit according to the minimum absolute beam-index deviation within the Top-$k$ set, using a tolerance of five indices. Because the implemented metric uses ordinary numerical distance rather than circular codebook distance, its interpretation is tied to the retained beam ordering defined in the preprocessing pipeline.
+
+\begin{table}[h]
+\caption{Distance-Based Accuracy (DBA) Comparison Across Saved Model Variants (\%)}
+\label{tab:dba_results}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\columnwidth}{@{}Xccc@{}}
+\toprule
+\textbf{Model} & \textbf{DBA Top-1} & \textbf{DBA Top-3} & \textbf{DBA Top-5} \\
+\midrule
+Image only & 96.26 & 99.79 & 99.93 \\
+CSI only & 87.16 & 97.38 & 99.39 \\
+Image + CSI & 96.86 & 99.82 & 99.95 \\
+Image + CSI + Geometry & 96.84 & 99.77 & 99.91 \\
+
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:dba_results} shows that the residual errors of the multimodal predictors are highly localized in beam-index space. The row labelled ``Image + CSI'' corresponds to the image plus position-derived proxy branch, not to a measured instantaneous CSI input. This variant attains the strongest DBA values at Top-1, Top-3, and Top-5: 96.86\%, 99.82\%, and 99.95\%, respectively. The full image--proxy--geometry model remains close at 96.84\%, 99.77\%, and 99.91\%, again indicating limited incremental utility from the explicit geometry branch under the present schedule. Proxy-only inference reaches 87.16\% at Top-1 but 99.39\% at Top-5, showing that most of its remaining mistakes are near the target in the numerical ordering rather than broadly displaced across the codebook.
+
+\subsection{Inference Latency and Computational Cost}
+\label{subsec:inference_latency}
+
+Predictive accuracy alone is insufficient for a beam-management method whose purpose is to reduce alignment overhead. We therefore measured model-side wall-clock inference time for each stored checkpoint over the complete 1,139-sample evaluation partition on the same Google Colab CUDA runtime used for training. A fixed inference batch size was used throughout, and the measurements include image loading, feature extraction, fusion, and softmax evaluation while excluding one-time checkpoint loading. These are computational latency measurements, not end-to-end communication measurements: image acquisition, UAV-to-BS transfer, beam switching, over-the-air confirmation, and protocol scheduling are outside the timing boundary, and the runtime is not representative of an embedded base-station platform.
+
+\subsection{Inference Latency Comparison Across Model Variants}
+\label{subsec:results_latency}
+
+Table~\ref{tab:inference_latency} reports total evaluation time together with average batch and per-image latency under this common measurement boundary. The comparison is therefore internally consistent across checkpoints, but absolute values should not be extrapolated to another GPU, batch size, or deployment stack without remeasurement.
+
+\begin{table}[h]
+\caption{Inference Latency of the Saved Model Variants on the 1,139-Sample Test Partition}
+\label{tab:inference_latency}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model} & \textbf{Samples} & \textbf{Total} & \textbf{Avg. Batch} & \textbf{Avg. Image} \\
+& & \textbf{(ms)} & \textbf{(ms)} & \textbf{(ms)} \\
+\midrule
+Image only
+& 1{,}139 & 10{,}016.27 & 139.11 & 8.79 \\
+
+Proxy only
+& 1{,}139 & 9{,}248.90 & 128.46 & 8.12 \\
+
+Image + Proxy
+& 1{,}139 & 10{,}436.95 & 144.96 & 9.16 \\
+
+Image + Proxy
+\newline + Geometry
+& 1{,}139 & 11{,}037.95 & 153.30 & 9.69 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The proxy-only MLP is the least expensive configuration at 8.12~ms per image, as expected in the absence of convolutional feature extraction. EfficientNet-B3 raises latency to 8.79~ms for image-only inference, while the selected image--proxy model requires 9.16~ms, only 0.37~ms more than image-only processing. Adding the geometry branch increases latency further to 9.69~ms, a 0.53~ms penalty relative to image--proxy fusion. Because this additional branch also reduces Top-1 accuracy by 0.18 percentage points in Table~\ref{tab:ablation_results}, it is dominated by the image--proxy configuration on both measured accuracy and model-side latency under the present training and hardware conditions.
+
+All four checkpoints remain below 10~ms per sample on the evaluated GPU runtime. This observation establishes only the computational scale of the present implementations; it does not justify a direct latency comparison with a 32-beam radio sweep, whose duration depends on waveform design, switching, control signaling, and hardware. End-to-end delay, memory footprint, energy consumption, and radio-confirmation cost therefore remain open deployment quantities, as discussed in Section~\ref{subsec:validity}.
+
+\subsection{Deployment Implications and Reliability Boundaries}
+\label{subsec:operational_implications}
+
+The ablation, intervention, and attribution analyses must be interpreted as complementary views of a single learned system. On clean inputs, image-only inference lies only 1.14 points below fusion, and the group-Shapley decomposition assigns approximately 65\% of above-chance performance to vision. Both observations identify the image as the stronger standalone source. The 78.05-point loss after proxy suppression addresses a different question: it characterizes the behavior of the fixed fusion head under an off-manifold intervention. It is therefore evidence of learned cross-modal dependence and failure propagation, not evidence that the proxy contains more intrinsic information than the image.
+
+The Top-$k$ results translate directly into candidate-set size. Retaining three beams examines $3/32=9.375\%$ of the codebook while covering the correct beam in 99.65\% of the evaluation records, leaving approximately four misses among 1,139 samples. A five-beam list raises coverage to 99.91\%, or approximately one miss, while discarding 27 of 32 candidates before radio confirmation. Accordingly, Top-3 and Top-5 reduce the candidate set by 90.625\% and 84.375\%, respectively. These are reductions in search space, not measured reductions in access delay; the latter additionally depends on the air-interface procedure.
+
+The controlled perturbations delineate where unconditional fusion becomes unsafe. Visual degradation is partially recoverable through the proxy branch, yet the fused model remains 15.72 points below proxy-only inference for a black frame and 6.24 points below it at 25\% brightness. The reverse failure is more consequential: proxy suppression makes fusion 76.91 points worse than the intact image-only fallback. A deployable interface must therefore distinguish modality absence from a physically valid low-valued observation. Presence indicators, branch-wise uncertainty, or explicit quality scores can supply this distinction, while corruption-aware training and modality masking can expose the fusion head to failure states absent from the clean fitting distribution.
+
+Taken together, the results favor reliability-aware routing over unconditional concatenation. A practical architecture would preserve independently executable image and proxy heads, estimate branch quality separately, and activate the fusion head only when both inputs satisfy validated reliability criteria. Under such a policy, the unimodal checkpoints in Table~\ref{tab:stress_results} become actionable fallbacks rather than diagnostic references. The current data do not identify an operating threshold. That requires validation-only calibration using expected calibration error, negative log-likelihood, and risk--coverage analysis under naturally occurring camera and radio faults, thereby separating ranking accuracy from confidence reliability.
+
+The explanatory claims must remain equally bounded. The reported Shapley values are functional attributions derived from prediction performance; they are not causal effects of physical sensors. Proxy coordinates are deterministic transformations of a shared position record, and each corruption alters a group of correlated variables. The analysis therefore supports statements about model reliance, interaction, and failure propagation, but not counterfactual claims that physically changing one coordinate would alter the optimal beam by the attributed amount. Causal or deployment-level conclusions require trajectory-disjoint tests, repeated seeds with uncertainty intervals, and naturally collected blockage and sensor-loss sequences.
+
+\subsection{Drift-Aware Interpretation and Threats to Validity}
+\label{subsec:validity}
+
+The drift audit and the model ablation provide mutually constraining evidence. The beam-label marginal remains stable ($D_{\mathrm{JS}}=0.0081$), ruling out a simple explanation in which evaluation difficulty is caused by a different dominant subset of beams. Instead, the largest shifts are localized to speed, $\Delta x$, and $\Delta y$. This pattern is consistent with the weak geometry result because those variables enter the Geometric--Kinematic branch, but consistency is not causality: redundancy with the proxy, optimization choices, and single-run variance remain viable explanations.
+
+Four limitations define the evidentiary boundary. First, the study uses one real-world scenario, one fixed partition, and one pseudorandom seed; cross-site, cross-weather, cross-trajectory, and repeated-seed generalization are unmeasured. Second, checkpoints were retained while monitoring the official evaluation partition, creating a pathway for optimistic post-selection bias. A definitive protocol must reserve validation data exclusively for model selection and access the test set once. Third, the perturbations are synthetic and deterministic and therefore do not estimate robustness under the natural distribution of camera faults, blockage, or NLOS propagation. Fourth, latency was measured on a Colab GPU rather than the intended edge platform, and memory, energy, acquisition, communication, and beam-confirmation overhead were not measured. Consequently, the 0.18-point difference between fusion variants is descriptive; neither statistical superiority nor deployment readiness is claimed.
+
+\FloatBarrier
+\section{Conclusion}
+\label{sec:conclusion}
+
+This study examined whether a structured nonlinear lifting of already available position measurements adds predictive value to camera-based current-beam selection in a real UAV mmWave dataset. On the fixed Scenario~23 evaluation partition, image--proxy fusion achieved the strongest best-observed checkpoint, with 86.57\% Top-1, 99.65\% Top-3, and 99.91\% Top-5 accuracy. The 1.14-point Top-1 improvement over image-only inference is modest but consistent with complementary position information, whereas the 0.18-point decrease after adding explicit geometry provides no evidence that a larger handcrafted feature set is beneficial under the present training schedule. DBA further shows that the remaining candidate errors are concentrated in the numerical neighborhood of the target beam. Controlled interventions and group-Shapley analysis expose the principal reliability limitation: the joint classifier depends strongly on the proxy branch and can fail catastrophically when that branch is absent, even though the independently trained image predictor remains accurate.
+
+The evidentiary boundary is therefore as important as the nominal accuracy. The reported checkpoints were selected while monitoring one fixed evaluation partition, only one pseudorandom seed was used, and the synthetic corruptions do not reproduce the distribution of natural blockage or sensor failures. The results support structured position lifting and short candidate lists as promising design components, but not statistical superiority or deployment readiness. A definitive evaluation requires validation-only model selection, repeated-seed confidence intervals, trajectory- and scenario-disjoint testing, naturally collected failure sequences, and calibrated branch-wise uncertainty. Reliability-aware gating and modality-dropout training should then be assessed together with measured latency, memory, energy, and radio-confirmation overhead on the target UAV platform.
+\\
+\\
+% If citations appear as undefined, recompile several times to resolve references.
+\begin{thebibliography}{33}
+
+\bibitem{charan2022drone}
+G. Charan \emph{et al.},
+``Towards real-world 6G drone communication: Position and camera aided beam prediction,''
+in \emph{Proc. IEEE Global Commun. Conf. (GLOBECOM)}, 2022, pp. 2951--2956,
+doi: 10.1109/GLOBECOM48099.2022.10000718.
+
+\bibitem{alkhateeb2023deepsense}
+A. Alkhateeb \emph{et al.},
+``DeepSense 6G: A large-scale real-world multi-modal sensing and communication dataset,''
+\emph{IEEE Commun. Mag.}, vol. 61, no. 9, pp. 122--128, Sep. 2023,
+doi: 10.1109/MCOM.006.2200730.
+
+\bibitem{morais2023position}
+J. Morais, A. Behboodi, H. Pezeshki, and A. Alkhateeb,
+``Position-aided beam prediction in the real world: How useful GPS locations actually are?''
+in \emph{Proc. IEEE Int. Conf. Commun. (ICC)}, 2023, pp. 1824--1829,
+doi: 10.1109/ICC45041.2023.10278998.
+
+\bibitem{charan2022multimodal}
+G. Charan, T. Osman, A. Hredzak, N. Thawdar, and A. Alkhateeb,
+``Vision-position multi-modal beam prediction using real millimeter wave datasets,''
+in \emph{Proc. IEEE Wireless Commun. Netw. Conf. (WCNC)}, 2022, pp. 2727--2731,
+doi: 10.1109/WCNC51071.2022.9771835.
+
+\bibitem{jiang2022vision}
+S. Jiang and A. Alkhateeb,
+``Computer vision aided beam tracking in a real-world millimeter wave deployment,''
+in \emph{Proc. IEEE GLOBECOM Workshops}, 2022, pp. 142--147,
+doi: 10.1109/GCWkshps56602.2022.10008648.
+
+\bibitem{ahmad2023vision}
+I. Ahmad, A. R. Khan, R. N. B. Rais, A. Zoha, M. A. Imran, and S. Hussain,
+``Vision-assisted beam prediction for real world 6G drone communication,''
+in \emph{Proc. IEEE 34th Annu. Int. Symp. Pers., Indoor Mobile Radio Commun. (PIMRC)}, 2023, pp. 1--7,
+doi: 10.1109/PIMRC56721.2023.10294031.
+
+\bibitem{jiang2023lidar}
+S. Jiang, G. Charan, and A. Alkhateeb,
+``LiDAR aided future beam prediction in real-world millimeter wave V2I communications,''
+\emph{IEEE Wireless Commun. Lett.}, vol. 12, no. 2, pp. 212--216, Feb. 2023,
+doi: 10.1109/LWC.2022.3219409.
+
+\bibitem{luo2023radar}
+H. Luo, U. Demirhan, and A. Alkhateeb,
+``Millimeter wave V2V beam tracking using radar: Algorithms and real-world demonstration,''
+in \emph{Proc. 31st Eur. Signal Process. Conf. (EUSIPCO)}, 2023, pp. 740--744,
+doi: 10.23919/EUSIPCO58844.2023.10289752.
+
+\bibitem{charan2025sensing}
+G. Charan and A. Alkhateeb,
+``Sensing-aided 6G drone communications: Real-world datasets and demonstration,''
+\emph{IEEE Open J. Commun. Soc.}, vol. 6, pp. 8745--8774, 2025,
+doi: 10.1109/OJCOMS.2025.3612320.
+
+\bibitem{zarei2025lstm}
+Z. Zarei, F. D. Tilahun, and C. G. Kang,
+``LSTM-based beam prediction for 6G drone communications: Image vs. GPS-based sensing,''
+in \emph{Proc. 30th Asia-Pacific Conf. Commun. (APCC)}, 2025,
+doi: 10.23919/APCC64555.2025.11279910.
+
+\bibitem{zarei2023seresnet}
+Z. Zarei, F. D. Tilahun, and C. G. Kang,
+``Vision-assisted beam prediction for UAV-enabled millimeter-wave communications using SE-ResNet50,''
+in \emph{Proc. 14th Int. Conf. Inf. Commun. Technol. Converg. (ICTC)}, 2023, pp. 1659--1661,
+doi: 10.1109/ICTC58733.2023.10392688.
+
+\bibitem{yang2023semantics}
+Y. Yang, F. Gao, X. Tao, G. Liu, and C. Pan,
+``Environment semantics aided wireless communications: A case study of mmWave beam prediction and blockage prediction,''
+\emph{IEEE J. Sel. Areas Commun.}, vol. 41, no. 7, pp. 2025--2040, Jul. 2023,
+doi: 10.1109/JSAC.2023.3280966.
+
+\bibitem{charan2025multicandidate}
+G. Charan, M. Alrabeiah, T. Osman, and A. Alkhateeb,
+``Camera based mmWave beam prediction: Towards multi-candidate real-world scenarios,''
+\emph{IEEE Trans. Veh. Technol.}, vol. 74, no. 4, pp. 5897--5913, 2025,
+doi: 10.1109/TVT.2024.3506948.
+
+\bibitem{tan2019efficientnet}
+M. Tan and Q. V. Le,
+``EfficientNet: Rethinking model scaling for convolutional neural networks,''
+in \emph{Proc. 36th Int. Conf. Mach. Learn. (ICML)}, vol. 97, 2019, pp. 6105--6114.
+
+\bibitem{demirhan2022radarbeam}
+U. Demirhan and A. Alkhateeb,
+``Radar aided 6G beam prediction: Deep learning algorithms and real-world demonstration,''
+in \emph{Proc. IEEE Wireless Commun. Netw. Conf. (WCNC)}, 2022, pp. 2655--2660,
+doi: 10.1109/WCNC51071.2022.9771564.
+
+\bibitem{ma2023dualband}
+K. Ma, S. Du, H. Zou, W. Tian, Z. Wang, and S. Chen,
+``Deep learning assisted mmWave beam prediction for heterogeneous networks: A dual-band fusion approach,''
+\emph{IEEE Trans. Commun.}, vol. 71, no. 1, pp. 115--130, Jan. 2023,
+doi: 10.1109/TCOMM.2022.3222345.
+
+\bibitem{yang2023meta}
+R. Yang, Z. Zhang, X. Zhang, C. Li, Y. Huang, and L. Yang,
+``Meta-learning for beam prediction in a dual-band communication system,''
+\emph{IEEE Trans. Commun.}, vol. 71, no. 1, pp. 145--157, Jan. 2023,
+doi: 10.1109/TCOMM.2022.3223066.
+
+\bibitem{ma2023odelstm}
+K. Ma, F. Zhang, W. Tian, and Z. Wang,
+``Continuous-time mmWave beam prediction with ODE-LSTM learning architecture,''
+\emph{IEEE Wireless Commun. Lett.}, vol. 12, no. 1, pp. 187--191, Jan. 2023,
+doi: 10.1109/LWC.2022.3221159.
+
+\bibitem{shah2022multicell}
+S. H. A. Shah and S. Rangan,
+``Multi-cell multi-beam prediction using auto-encoder LSTM for mmWave systems,''
+\emph{IEEE Trans. Wireless Commun.}, vol. 21, no. 12, pp. 10366--10380, Dec. 2022,
+doi: 10.1109/TWC.2022.3183632.
+
+\bibitem{catak2022security}
+F. O. Catak, M. Kuzlu, E. Catak, U. Cali, and D. Unal,
+``Security concerns on machine learning solutions for 6G networks in mmWave beam prediction,''
+\emph{Phys. Commun.}, vol. 52, Art. no. 101626, 2022,
+doi: 10.1016/j.phycom.2022.101626.
+
+\bibitem{charan2022challenge}
+G. Charan, U. Demirhan, J. Morais, A. Behboodi, H. Pezeshki, and A. Alkhateeb,
+``Multi-modal beam prediction challenge 2022: Towards generalization,''
+\emph{arXiv preprint arXiv:2209.07519}, 2022,
+doi: 10.48550/arXiv.2209.07519.
+
+\bibitem{li2023timedomain}
+Q. Li \emph{et al.},
+``Machine learning based time domain millimeter-wave beam prediction for 5G-Advanced and beyond: Design, analysis, and over-the-air experiments,''
+\emph{IEEE J. Sel. Areas Commun.}, vol. 41, no. 6, pp. 1787--1809, Jun. 2023,
+doi: 10.1109/JSAC.2023.3275613.
+
+\bibitem{tian2023transformers}
+Y. Tian, Q. Zhao, Z. E. A. Kherroubi, F. Boukhalfa, K. Wu, and F. Bader,
+``Multimodal transformers for wireless communications: A case study in beam prediction,''
+\emph{ITU J. Future Evol. Technol.}, vol. 4, no. 3, pp. 461--471, 2023,
+doi: 10.52953/jwra8095.
+
+\bibitem{imran2023semantic}
+S. Imran, G. Charan, and A. Alkhateeb,
+``Environment semantic aided communication: A real world demonstration for beam prediction,''
+in \emph{Proc. IEEE Int. Conf. Commun. Workshops (ICC Workshops)}, 2023, pp. 48--53,
+doi: 10.1109/ICCWorkshops57953.2023.10283602.
+
+\bibitem{jiang2023digitaltwin}
+S. Jiang and A. Alkhateeb,
+``Digital twin based beam prediction: Can we train in the digital world and deploy in reality?''
+in \emph{Proc. IEEE Int. Conf. Commun. Workshops (ICC Workshops)}, 2023, pp. 36--41,
+doi: 10.1109/ICCWorkshops57953.2023.10283592.
+
+\bibitem{charan2023drones}
+G. Charan, A. Hredzak, and A. Alkhateeb,
+``Millimeter wave drones with cameras: Computer vision aided wireless beam prediction,''
+in \emph{Proc. IEEE Int. Conf. Commun. Workshops (ICC Workshops)}, 2023, pp. 1896--1901,
+doi: 10.1109/ICCWorkshops57953.2023.10283784.
+
+\bibitem{khan2024lowcomplexity}
+M. Q. Khan, A. Gaber, M. Parvini, P. Schulz, and G. Fettweis,
+``A low-complexity machine learning design for mmWave beam prediction,''
+\emph{IEEE Wireless Commun. Lett.}, vol. 13, no. 6, pp. 1551--1555, Jun. 2024,
+doi: 10.1109/LWC.2024.3381447.
+
+\bibitem{shi2024multimodal}
+B. Shi, M. Li, M.-M. Zhao, M. Lei, and L. Li,
+``Multimodal deep learning empowered millimeter-wave beam prediction,''
+in \emph{Proc. IEEE 99th Veh. Technol. Conf. (VTC2024-Spring)}, 2024, pp. 1--6,
+doi: 10.1109/VTC2024-Spring62846.2024.10683225.
+
+\bibitem{rahman2024attention}
+M. E. Rahman, M. S. Munir, and S. Shetty,
+``An attention-based AI model for 3D beam prediction in THz unmanned aerial vehicle communication,''
+in \emph{Proc. Int. Conf. Comput., Netw. Commun. (ICNC)}, 2024, pp. 761--766,
+doi: 10.1109/ICNC59896.2024.10556146.
+
+\bibitem{xue2024survey}
+Q. Xue \emph{et al.},
+``A survey of beam management for mmWave and THz communications towards 6G,''
+\emph{IEEE Commun. Surveys Tuts.}, vol. 26, no. 3, pp. 1520--1559, 2024,
+doi: 10.1109/COMST.2024.3361991.
+
+\bibitem{feng2025transfer}
+Y. Feng, C. Zhao, F. Gao, Y. Zhang, and S. Ma,
+``Environment sensing-aided beam prediction with transfer learning for smart factory,''
+\emph{IEEE Wireless Commun.}, vol. 24, no. 1, pp. 676--690, Jan. 2025,
+doi: 10.1109/TWC.2024.3498058.
+
+\bibitem{gouda2025position}
+A. A. E. M. M. Gouda, E. K. I. Hamad, A. I. Hussein, M. M. Mabrook, and A. A. Donkol,
+``Enhanced position-aided beam prediction using real-world data and enhanced-convolutional neural networks,''
+\emph{IEEE Access}, vol. 13, pp. 74917--74929, 2025,
+doi: 10.1109/ACCESS.2025.3563797.
+
+\bibitem{nugroho2025gps}
+V. A. Nugroho and B. M. Lee,
+``GPS-aided deep learning for beam prediction and tracking in UAV mmWave communication,''
+\emph{IEEE Access}, vol. 13, pp. 117065--117077, 2025,
+doi: 10.1109/ACCESS.2025.3586594.
+
+\end{thebibliography}
+
+\end{document}
+
