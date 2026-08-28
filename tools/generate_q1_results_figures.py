@@ -32,7 +32,7 @@ RED = "#C84C4C"
 GREY = "#6B7280"
 LIGHT_GREY = "#E5E7EB"
 
-models = ["Proxy", "Image", "Image+proxy", "Full fusion"]
+models = ["Synthetic", "Image", "Image+Synthetic", "Full fusion"]
 topk = np.array(
     [
         [60.32, 91.04, 97.72],
@@ -43,8 +43,8 @@ topk = np.array(
 )
 ks = np.array([1, 3, 5])
 
-conditions = ["Clean", "Black\nimage", "25%\nbrightness", "Zeroed\nproxy", "NLOS-like", "Proxy\nnoise"]
-stress_models = ["Proxy", "Image", "Image+proxy"]
+conditions = ["Clean", "Black\nimage", "25%\nbrightness", "Zeroed\nsynthetic", "DSFS\nperturbation", "Synthetic\nnoise"]
+stress_models = ["Synthetic", "Image", "Image+Synthetic"]
 stress = np.array(
     [
         [60.32, 85.43, 86.57],
@@ -152,19 +152,19 @@ axes[0].legend(frameon=False, ncol=2, loc="lower right")
 save(fig, "results_candidate_reliability.png")
 
 
-def two_group_shapley(image_only, proxy_only, joint, baseline=100.0 / 32.0):
-    image_phi = 0.5 * ((image_only - baseline) + (joint - proxy_only))
-    proxy_phi = 0.5 * ((proxy_only - baseline) + (joint - image_only))
-    return image_phi, proxy_phi
+def two_group_shapley(image_only, synthetic_only, joint, baseline=100.0 / 32.0):
+    image_phi = 0.5 * ((image_only - baseline) + (joint - synthetic_only))
+    synthetic_phi = 0.5 * ((synthetic_only - baseline) + (joint - image_only))
+    return image_phi, synthetic_phi
 
 
 # 5) XAI-I: clean-input global group-Shapley waterfall.
 chance = 100.0 / 32.0
-image_phi, proxy_phi = two_group_shapley(85.43, 60.32, 86.57, chance)
+image_phi, synthetic_phi = two_group_shapley(85.43, 60.32, 86.57, chance)
 fig, ax = plt.subplots(figsize=(3.50, 2.52))
-steps = ["Chance\nbaseline", "Image\nattribution", "Proxy\nattribution", "Joint\nprediction"]
+steps = ["Chance\nbaseline", "Image\nattribution", "Synthetic\nattribution", "Joint\nprediction"]
 bottoms = [0.0, chance, chance + image_phi, 0.0]
-heights = [chance, image_phi, proxy_phi, 86.57]
+heights = [chance, image_phi, synthetic_phi, 86.57]
 bar_colors = [LIGHT_GREY, BLUE, ORANGE, GREEN]
 bars = ax.bar(np.arange(4), heights, bottom=bottoms, color=bar_colors, width=0.64, edgecolor="white", linewidth=0.6)
 levels = [chance, chance + image_phi, 86.57]
@@ -190,7 +190,7 @@ for i in range(len(conditions)):
 fig, axes = plt.subplots(2, 1, figsize=(3.50, 5.05), gridspec_kw={"height_ratios": [1.34, 1.0], "hspace": 0.48})
 limit = float(np.ceil(np.abs(phi).max() / 10.0) * 10.0)
 im = axes[0].imshow(phi, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
-axes[0].set_xticks([0, 1], labels=[r"Image $\phi$", r"Proxy $\phi$"])
+axes[0].set_xticks([0, 1], labels=[r"Image $\phi$", r"Synthetic $\phi$"])
 axes[0].set_yticks(np.arange(len(conditions)), labels=conditions)
 for i in range(phi.shape[0]):
     for j in range(phi.shape[1]):
@@ -220,9 +220,9 @@ fig, axes = plt.subplots(
 )
 
 # Panel (a): clean-input global decomposition.
-steps_short = ["Chance", "Image", "Proxy", "Joint"]
+steps_short = ["Chance", "Image", "Synthetic", "Joint"]
 bottoms = [0.0, chance, chance + image_phi, 0.0]
-heights = [chance, image_phi, proxy_phi, 86.57]
+heights = [chance, image_phi, synthetic_phi, 86.57]
 bars = axes[0].bar(
     np.arange(4), heights, bottom=bottoms,
     color=[LIGHT_GREY, BLUE, ORANGE, GREEN], width=0.64,
@@ -245,7 +245,7 @@ clean_axis(axes[0])
 
 # Panel (b): corruption-conditioned signed attributions.
 im = axes[1].imshow(phi, cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto")
-axes[1].set_xticks([0, 1], labels=[r"Image $\phi$", r"Proxy $\phi$"])
+axes[1].set_xticks([0, 1], labels=[r"Image $\phi$", r"Synthetic $\phi$"])
 axes[1].set_yticks(np.arange(len(conditions)), labels=conditions)
 for i in range(phi.shape[0]):
     for j in range(phi.shape[1]):
@@ -268,13 +268,13 @@ axes[2].spines["right"].set_visible(False)
 save(fig, "xai_unified_multimodal_explanation.png")
 
 
-# 7) Feature-group suppression severity for the selected image--proxy model.
+# 7) Feature-group suppression severity for the selected image--synthetic model.
 suppression_labels = [
-    "Proxy vector\nzeroed",
+    "Synthetic vector\nzeroed",
     "Visual content\nblack frame",
     "Visual intensity\n25% brightness",
-    "Proxy precision\nnoise",
-    "Proxy structure\nNLOS-like",
+    "Synthetic precision\nnoise",
+    "Synthetic structure\nDSFS perturbation",
 ]
 suppression_drop = np.array([78.05, 41.97, 32.49, 22.04, 2.46])
 suppression_retained = np.array([9.8, 51.5, 62.5, 74.5, 97.2])
