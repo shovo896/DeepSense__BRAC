@@ -18,7 +18,7 @@ mpl.rcParams.update(
         "ytick.labelsize": 7.2,
         "legend.fontsize": 7.0,
         "axes.linewidth": 0.7,
-        "savefig.dpi": 450,
+        "savefig.dpi": 600,
         "savefig.bbox": "tight",
         "savefig.pad_inches": 0.03,
     }
@@ -327,7 +327,7 @@ ax.set_yticks(yy, labels=conditions)
 ax.invert_yaxis()
 ax.set_xlabel("Fusion minus best unimodal Top-1 accuracy (pp)")
 ax.set_xlim(-83, 8)
-ax.grid(axis="x", color="#D1D5DB", linewidth=0.55, alpha=0.75)
+ax.grid(False)
 ax.set_axisbelow(True)
 ax.spines["top"].set_visible(False)
 ax.spines["right"].set_visible(False)
