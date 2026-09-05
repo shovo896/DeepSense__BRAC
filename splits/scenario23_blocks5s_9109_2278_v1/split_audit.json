@@ -1,0 +1,22 @@
+{
+  "protocol": "scenario23_blocks5s_9109_2278_v1",
+  "split_id": "573b3aeb8347ac643104f3d804cd51b9ab2acbdbfe56e58fdb029738f69fc711",
+  "train_count": 9109,
+  "test_count": 2278,
+  "test_blocks": [
+    4,
+    6,
+    7
+  ],
+  "block_gap_seconds": 5,
+  "boundary_gaps_seconds": [
+    12,
+    11,
+    179,
+    9
+  ],
+  "duplicate_filenames": 0,
+  "sample_id_overlap": 0,
+  "image_content_audit": "pending: requires extracted images",
+  "scope": "Temporal blocks within Scenario 23; not independent-flight or location holdout."
+}
