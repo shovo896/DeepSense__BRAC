@@ -26,6 +26,12 @@ class SplitTests(unittest.TestCase):
         cls.manifest, cls.report = make_block_split(cls.images, cls.positions)
         cls.notebook = json.loads((ROOT / "csi-image.ipynb").read_text(encoding="utf-8"))
 
+    def cell_source(self, marker):
+        matches = ["".join(cell["source"]) for cell in self.notebook["cells"]
+                   if cell["cell_type"] == "code" and marker in "".join(cell["source"])]
+        self.assertEqual(len(matches), 1, f"Expected one code cell matching {marker}")
+        return matches[0]
+
     def test_exact_whole_blocks_and_label_independence(self):
         self.assertEqual((self.report["train_count"], self.report["test_count"]), (9109, 2278))
         self.assertEqual(min(self.report["boundary_gaps_seconds"]), 9)
@@ -53,8 +59,8 @@ class SplitTests(unittest.TestCase):
                 env[split + "_img_df"] = select_split(images, self.manifest, split)
                 env[split + "_pos_df"] = select_split(self.positions, self.manifest, split).drop(columns="block_id")
             with contextlib.redirect_stdout(io.StringIO()):
-                for i in (6, 7, 8):
-                    exec("".join(self.notebook["cells"][i]["source"]), env)
+                for marker in ("def build_merged_df(", "def normalize_df(", "def recover_raw_csi("):
+                    exec(self.cell_source(marker), env)
             train, test = env["train_df"], env["test_df"]
             self.assertEqual((len(train), len(test)), (9109, 2278))
             for frame in (train, test):
@@ -68,7 +74,7 @@ class SplitTests(unittest.TestCase):
             env["test_df"] = env["raw_test_df"].copy()
             env["test_df"].loc[:, env["feature_cols"]] += 1000
             with contextlib.redirect_stdout(io.StringIO()):
-                exec("".join(self.notebook["cells"][7]["source"]), env)
+                exec(self.cell_source("def normalize_df("), env)
             pd.testing.assert_series_equal(before, env["feature_mean"])
             valid = {**env["checkpoint_provenance"], "selection_metric": "fixed_final_epoch"}
             self.assertIs(env["validate_split_checkpoint"](valid), valid)
@@ -104,7 +110,7 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(joined.count("**checkpoint_provenance"), 4)
         self.assertNotIn('pd.concat([frames["train"], frames["val"]]', joined)
         helper = (ROOT / "tools" / "csi_block_split.py").read_text(encoding="utf-8").split('\nif __name__ == "__main__":')[0]
-        self.assertTrue("".join(self.notebook["cells"][5]["source"]).startswith(helper))
+        self.assertTrue(self.cell_source("def make_block_split(").startswith(helper))
 
 
 if __name__ == "__main__":
