@@ -26,20 +26,36 @@ stress <- sweep(factors, 2, clean, "*")
 colnames(stress) <- stress_models
 retention <- sweep(stress, 2, clean, "/") * 100
 
-theme_pub <- theme_minimal(base_family = "serif", base_size = 10) +
-  theme(panel.grid.minor = element_blank(),
-        panel.grid.major = element_line(color = "#D1D5DB", linewidth = .35),
-        axis.text = element_text(color = "black"),
-        plot.title = element_text(hjust = .5),
-        legend.title = element_blank(),
-        plot.background = element_rect(fill = "white", color = NA),
-        panel.background = element_rect(fill = "white", color = NA))
+theme_pub <- theme_minimal(base_family = "serif", base_size = 11) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    panel.grid.major.y = element_line(color = "#D6DBE1", linewidth = .38),
+    axis.line = element_line(color = "black", linewidth = .45),
+    axis.ticks = element_line(color = "black", linewidth = .45),
+    axis.title = element_text(size = 11, color = "black"),
+    axis.text = element_text(size = 9.5, color = "black"),
+    plot.title = element_text(size = 12, face = "bold", hjust = .5,
+                              margin = margin(b = 8)),
+    plot.subtitle = element_text(size = 10, hjust = .5),
+    legend.title = element_blank(),
+    legend.text = element_text(size = 9.5),
+    legend.key = element_rect(fill = "white", color = NA),
+    legend.background = element_rect(fill = "white", color = NA),
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.margin = margin(10, 14, 10, 10)
+  )
 
 savep <- function(p, name, w = 7, h = 5) {
-  ggsave(file.path(figdir, name), p, width = w, height = h, units = "in", dpi = 300, bg = "white")
+  stem <- tools::file_path_sans_ext(name)
+  ggsave(file.path(figdir, paste0(stem, ".png")), p, width = w, height = h,
+         units = "in", dpi = 600, bg = "white", limitsize = FALSE)
+  ggsave(file.path(figdir, paste0(stem, ".pdf")), p, width = w, height = h,
+         units = "in", device = grDevices::cairo_pdf, bg = "white",
+         limitsize = FALSE)
 }
-grid_png <- function(grobs, nr, nc, path, wp, hp) {
-  png(path, width = wp, height = hp, res = 300)
+draw_grid <- function(grobs, nr, nc) {
   grid.newpage()
   pushViewport(viewport(layout = grid.layout(nr, nc)))
   for (i in seq_along(grobs)) {
@@ -50,6 +66,15 @@ grid_png <- function(grobs, nr, nc, path, wp, hp) {
     popViewport()
   }
   popViewport()
+}
+grid_save <- function(grobs, nr, nc, stem, width, height, dpi = 600) {
+  png(file.path(figdir, paste0(stem, ".png")), width = round(width * dpi),
+      height = round(height * dpi), res = dpi)
+  draw_grid(grobs, nr, nc)
+  dev.off()
+  grDevices::cairo_pdf(file.path(figdir, paste0(stem, ".pdf")), width = width,
+                       height = height)
+  draw_grid(grobs, nr, nc)
   dev.off()
 }
 pal <- c("Synthetic" = "#F28E2B", "Image" = "#1764AA", "Image+Synthetic" = "#2A9D6F", "Full fusion" = "#7654A6")
@@ -58,19 +83,22 @@ tk_long <- do.call(rbind, lapply(c("Top-1", "Top-3", "Top-5"), function(m) {
   data.frame(Model = tk$Model, Metric = m, Accuracy = tk[[m]])
 }))
 tk_long$Metric <- factor(tk_long$Metric, levels = c("Top-1", "Top-3", "Top-5"))
-tk_long$label_color <- ifelse(tk_long$Accuracy > 72, "white", "black")
+tk_long$label <- sprintf("%.1f", tk_long$Accuracy)
 p_ablation <- ggplot(tk_long, aes(Model, Accuracy, fill = Metric)) +
   geom_col(position = position_dodge(width = .72), width = .67, color = "white") +
-  geom_text(aes(label = sprintf("%.1f", Accuracy), color = label_color),
-            position = position_dodge(width = .72), angle = 90, vjust = 1.2, size = 3, show.legend = FALSE) +
-  scale_color_identity() +
+  geom_text(aes(y = Accuracy + 1.35, label = label),
+            position = position_dodge(width = .72), angle = 90,
+            vjust = .5, size = 3.0, fontface = "bold", color = "black",
+            show.legend = FALSE) +
   scale_fill_manual(values = c("Top-1" = "#2166A5", "Top-3" = "#F28E2B", "Top-5" = "#2CA06F")) +
-  scale_y_continuous(limits = c(0, 103.5), breaks = c(0, 20, 40, 60, 80, 100)) +
+  scale_x_discrete(labels = c("Synthetic", "Image", "Image +\nSynthetic", "Full\nfusion")) +
+  scale_y_continuous(limits = c(0, 105), breaks = c(0, 20, 40, 60, 80, 100),
+                     expand = expansion(mult = c(0, 0))) +
   labs(x = NULL, y = "Accuracy (%)") + theme_pub +
-  theme(axis.text.x = element_text(angle = 15, hjust = 1))
+  theme(axis.text.x = element_text(size = 10, lineheight = .9),
+        legend.position = "top", legend.justification = "center")
 savep(p_ablation, "results_ablation_topk.png", 7, 5)
 savep(p_ablation, "results_ablation_topk_synthetic.png", 10, 7.3)
-ggsave(file.path(figdir, "results_ablation_topk_synthetic.pdf"), p_ablation, width = 10, height = 7.3, units = "in", bg = "white")
 
 stress_long <- do.call(rbind, lapply(seq_len(nrow(stress)), function(i) {
   data.frame(Condition = conditions[i], Model = stress_models, Accuracy = as.numeric(stress[i, ]))
@@ -81,8 +109,9 @@ p_heat <- ggplot(stress_long, aes(Model, Condition, fill = Accuracy)) +
   geom_tile(color = "white") + geom_text(aes(label = sprintf("%.1f", Accuracy), color = Accuracy > 66), size = 3) +
   scale_color_manual(values = c("TRUE" = "white", "FALSE" = "black"), guide = "none") +
   scale_fill_gradientn(colors = c("#FFFFCC", "#A1DAB4", "#2C7FB8", "#253494"), limits = c(0, 100)) +
-  labs(x = NULL, y = NULL, fill = "Top-1 accuracy (%)") + theme_pub +
-  theme(legend.position = "right")
+  labs(x = NULL, y = NULL, fill = "Top-1 accuracy (%)",
+       title = "Robustness across input perturbations") + theme_pub +
+  theme(legend.position = "right", axis.text.x = element_text(size = 10))
 savep(p_heat, "results_robustness_heatmap.png", 7, 5.25)
 
 ret_long <- do.call(rbind, lapply(seq_len(nrow(retention)), function(i) {
@@ -93,9 +122,11 @@ ret_long$Model <- factor(ret_long$Model, levels = stress_models)
 p_ret <- ggplot(ret_long, aes(Condition, Retained, group = Model, color = Model, shape = Model)) +
   geom_line(linewidth = .8) + geom_point(size = 2.2) + geom_hline(yintercept = 100, linetype = "dashed", color = "#6B7280") +
   scale_color_manual(values = pal[stress_models]) + scale_shape_manual(values = c("Synthetic" = 15, "Image" = 16, "Image+Synthetic" = 17)) +
-  scale_y_continuous(limits = c(0, 108), breaks = c(0, 20, 40, 60, 80, 100)) +
+  scale_y_continuous(limits = c(0, 105), breaks = c(0, 20, 40, 60, 80, 100),
+                     expand = expansion(mult = c(0, .02))) +
   labs(x = NULL, y = "Clean accuracy retained (%)") + theme_pub +
-  theme(axis.text.x = element_text(angle = 24, hjust = 1))
+  theme(axis.text.x = element_text(angle = 28, hjust = 1, size = 8.5),
+        legend.position = "top") + guides(color = guide_legend(nrow = 1))
 savep(p_ret, "results_accuracy_retention.png", 7, 5.1)
 
 rel <- do.call(rbind, lapply(seq_len(nrow(tk)), function(i) {
@@ -104,17 +135,20 @@ rel <- do.call(rbind, lapply(seq_len(nrow(tk)), function(i) {
 p_cov <- ggplot(rel, aes(k, Coverage, group = Model, color = Model, shape = Model)) +
   geom_line(linewidth = .8) + geom_point(size = 2.2) + scale_color_manual(values = pal) +
   scale_shape_manual(values = c("Synthetic" = 15, "Image" = 16, "Image+Synthetic" = 17, "Full fusion" = 18)) +
-  scale_x_continuous(breaks = c(1, 3, 5)) + scale_y_continuous(limits = c(55, 101.5)) +
+  scale_x_continuous(breaks = c(1, 3, 5), minor_breaks = NULL) +
+  scale_y_continuous(limits = c(55, 101.5), breaks = c(60, 70, 80, 90, 100)) +
   labs(x = "Number of retained beam candidates, k", y = "Candidate-set success (%)", title = "(a) Correct-beam coverage") +
-  theme_pub + theme(legend.position = "bottom")
+  theme_pub + theme(legend.position = "bottom") + guides(color = guide_legend(nrow = 1))
 rel$Failure <- 100 - rel$Coverage
 p_fail <- ggplot(rel, aes(k, Failure, group = Model, color = Model, shape = Model)) +
   geom_line(linewidth = .8) + geom_point(size = 2.2) + scale_color_manual(values = pal) +
   scale_shape_manual(values = c("Synthetic" = 15, "Image" = 16, "Image+Synthetic" = 17, "Full fusion" = 18)) +
-  scale_x_continuous(breaks = c(1, 3, 5)) + scale_y_log10(limits = c(.05, 55)) +
+  scale_x_continuous(breaks = c(1, 3, 5), minor_breaks = NULL) +
+  scale_y_log10(limits = c(.05, 55), breaks = c(.1, 1, 10)) +
   labs(x = "Number of retained beam candidates, k", y = "Residual miss probability (%)", title = "(b) Failure probability (log scale)") +
   theme_pub + theme(legend.position = "none")
-grid_png(list(ggplotGrob(p_cov), ggplotGrob(p_fail)), 1, 2, file.path(figdir, "results_candidate_reliability.png"), 2100, 760)
+grid_save(list(ggplotGrob(p_cov), ggplotGrob(p_fail)), 1, 2,
+          "results_candidate_reliability", 13, 5.2)
 
 baseline <- 100 / 32
 img_phi <- .5 * ((clean[2] - baseline) + (clean[3] - clean[1]))
