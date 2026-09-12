@@ -1,0 +1,5 @@
+Model,Top-1 Accuracy,Top-3 Accuracy,Top-5 Accuracy
+CSI only,60.71,91.44,97.5
+Image only,84.28,98.73,99.34
+Image + CSI,86.92,99.03,99.56
+Image + CSI + Geometry,87.14,99.12,99.6
