@@ -1,0 +1,12 @@
+"","Synthetic","Image","Image+Synthetic"
+"Clean",60.71,84.28,86.92
+"Black
+image",60.71,44.6684,62.5824
+"25%
+brightness",60.71,53.0964,69.536
+"Zeroed
+synthetic",4.8568,84.28,27.8144
+"DSFS
+perturbation",33.9976,84.28,79.0972
+"Synthetic
+noise",19.4272,84.28,63.4516

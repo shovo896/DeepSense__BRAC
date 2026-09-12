@@ -1,1 +1,5 @@
 data/
+
+# Local R installer and user-local R installation
+.r_install/
+.r-local/

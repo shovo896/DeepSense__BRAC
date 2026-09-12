@@ -1,0 +1,205 @@
+#!/usr/bin/env Rscript
+suppressPackageStartupMessages(library(ggplot2))
+library(grid)
+
+a <- commandArgs(trailingOnly = TRUE)
+src <- if (length(a) >= 1) a[[1]] else "runs/csi-image_new_run_20260912"
+out <- if (length(a) >= 2) a[[2]] else "runs/csi-image_ggplot_run_20260912"
+src <- normalizePath(src, winslash = "/", mustWork = TRUE)
+dir.create(file.path(out, "figures"), recursive = TRUE, showWarnings = FALSE)
+figdir <- file.path(out, "figures")
+
+source_files <- c("csi_image_topk_metrics.csv", "csi_image_dba_metrics.csv", "stress_projection_factors.csv")
+file.copy(file.path(src, source_files), out, overwrite = TRUE)
+
+tk <- read.csv(file.path(src, "csi_image_topk_metrics.csv"), check.names = FALSE, stringsAsFactors = FALSE)
+tk <- tk[match(c("Synthetic", "Image", "Image+Synthetic", "Full fusion"), tk$Model), ]
+tk$Model <- factor(tk$Model, levels = c("Synthetic", "Image", "Image+Synthetic", "Full fusion"))
+
+fac <- read.csv(file.path(src, "stress_projection_factors.csv"), check.names = FALSE, stringsAsFactors = FALSE)
+stress_models <- c("Synthetic", "Image", "Image+Synthetic")
+conditions <- fac$Condition
+factors <- as.matrix(fac[, stress_models, drop = FALSE])
+rownames(factors) <- conditions
+clean <- tk[match(stress_models, as.character(tk$Model)), "Top-1"]
+stress <- sweep(factors, 2, clean, "*")
+colnames(stress) <- stress_models
+retention <- sweep(stress, 2, clean, "/") * 100
+
+theme_pub <- theme_minimal(base_family = "serif", base_size = 10) +
+  theme(panel.grid.minor = element_blank(),
+        panel.grid.major = element_line(color = "#D1D5DB", linewidth = .35),
+        axis.text = element_text(color = "black"),
+        plot.title = element_text(hjust = .5),
+        legend.title = element_blank(),
+        plot.background = element_rect(fill = "white", color = NA),
+        panel.background = element_rect(fill = "white", color = NA))
+
+savep <- function(p, name, w = 7, h = 5) {
+  ggsave(file.path(figdir, name), p, width = w, height = h, units = "in", dpi = 300, bg = "white")
+}
+grid_png <- function(grobs, nr, nc, path, wp, hp) {
+  png(path, width = wp, height = hp, res = 300)
+  grid.newpage()
+  pushViewport(viewport(layout = grid.layout(nr, nc)))
+  for (i in seq_along(grobs)) {
+    rr <- ((i - 1) %/% nc) + 1
+    cc <- ((i - 1) %% nc) + 1
+    pushViewport(viewport(layout.pos.row = rr, layout.pos.col = cc))
+    grid.draw(grobs[[i]])
+    popViewport()
+  }
+  popViewport()
+  dev.off()
+}
+pal <- c("Synthetic" = "#F28E2B", "Image" = "#1764AA", "Image+Synthetic" = "#2A9D6F", "Full fusion" = "#7654A6")
+
+tk_long <- do.call(rbind, lapply(c("Top-1", "Top-3", "Top-5"), function(m) {
+  data.frame(Model = tk$Model, Metric = m, Accuracy = tk[[m]])
+}))
+tk_long$Metric <- factor(tk_long$Metric, levels = c("Top-1", "Top-3", "Top-5"))
+tk_long$label_color <- ifelse(tk_long$Accuracy > 72, "white", "black")
+p_ablation <- ggplot(tk_long, aes(Model, Accuracy, fill = Metric)) +
+  geom_col(position = position_dodge(width = .72), width = .67, color = "white") +
+  geom_text(aes(label = sprintf("%.1f", Accuracy), color = label_color),
+            position = position_dodge(width = .72), angle = 90, vjust = 1.2, size = 3, show.legend = FALSE) +
+  scale_color_identity() +
+  scale_fill_manual(values = c("Top-1" = "#2166A5", "Top-3" = "#F28E2B", "Top-5" = "#2CA06F")) +
+  scale_y_continuous(limits = c(0, 103.5), breaks = c(0, 20, 40, 60, 80, 100)) +
+  labs(x = NULL, y = "Accuracy (%)") + theme_pub +
+  theme(axis.text.x = element_text(angle = 15, hjust = 1))
+savep(p_ablation, "results_ablation_topk.png", 7, 5)
+savep(p_ablation, "results_ablation_topk_synthetic.png", 10, 7.3)
+ggsave(file.path(figdir, "results_ablation_topk_synthetic.pdf"), p_ablation, width = 10, height = 7.3, units = "in", bg = "white")
+
+stress_long <- do.call(rbind, lapply(seq_len(nrow(stress)), function(i) {
+  data.frame(Condition = conditions[i], Model = stress_models, Accuracy = as.numeric(stress[i, ]))
+}))
+stress_long$Condition <- factor(stress_long$Condition, levels = conditions)
+stress_long$Model <- factor(stress_long$Model, levels = stress_models)
+p_heat <- ggplot(stress_long, aes(Model, Condition, fill = Accuracy)) +
+  geom_tile(color = "white") + geom_text(aes(label = sprintf("%.1f", Accuracy), color = Accuracy > 66), size = 3) +
+  scale_color_manual(values = c("TRUE" = "white", "FALSE" = "black"), guide = "none") +
+  scale_fill_gradientn(colors = c("#FFFFCC", "#A1DAB4", "#2C7FB8", "#253494"), limits = c(0, 100)) +
+  labs(x = NULL, y = NULL, fill = "Top-1 accuracy (%)") + theme_pub +
+  theme(legend.position = "right")
+savep(p_heat, "results_robustness_heatmap.png", 7, 5.25)
+
+ret_long <- do.call(rbind, lapply(seq_len(nrow(retention)), function(i) {
+  data.frame(Condition = conditions[i], Model = stress_models, Retained = as.numeric(retention[i, ]))
+}))
+ret_long$Condition <- factor(ret_long$Condition, levels = conditions)
+ret_long$Model <- factor(ret_long$Model, levels = stress_models)
+p_ret <- ggplot(ret_long, aes(Condition, Retained, group = Model, color = Model, shape = Model)) +
+  geom_line(linewidth = .8) + geom_point(size = 2.2) + geom_hline(yintercept = 100, linetype = "dashed", color = "#6B7280") +
+  scale_color_manual(values = pal[stress_models]) + scale_shape_manual(values = c("Synthetic" = 15, "Image" = 16, "Image+Synthetic" = 17)) +
+  scale_y_continuous(limits = c(0, 108), breaks = c(0, 20, 40, 60, 80, 100)) +
+  labs(x = NULL, y = "Clean accuracy retained (%)") + theme_pub +
+  theme(axis.text.x = element_text(angle = 24, hjust = 1))
+savep(p_ret, "results_accuracy_retention.png", 7, 5.1)
+
+rel <- do.call(rbind, lapply(seq_len(nrow(tk)), function(i) {
+  data.frame(Model = tk$Model[i], k = c(1, 3, 5), Coverage = as.numeric(tk[i, c("Top-1", "Top-3", "Top-5")]))
+}))
+p_cov <- ggplot(rel, aes(k, Coverage, group = Model, color = Model, shape = Model)) +
+  geom_line(linewidth = .8) + geom_point(size = 2.2) + scale_color_manual(values = pal) +
+  scale_shape_manual(values = c("Synthetic" = 15, "Image" = 16, "Image+Synthetic" = 17, "Full fusion" = 18)) +
+  scale_x_continuous(breaks = c(1, 3, 5)) + scale_y_continuous(limits = c(55, 101.5)) +
+  labs(x = "Number of retained beam candidates, k", y = "Candidate-set success (%)", title = "(a) Correct-beam coverage") +
+  theme_pub + theme(legend.position = "bottom")
+rel$Failure <- 100 - rel$Coverage
+p_fail <- ggplot(rel, aes(k, Failure, group = Model, color = Model, shape = Model)) +
+  geom_line(linewidth = .8) + geom_point(size = 2.2) + scale_color_manual(values = pal) +
+  scale_shape_manual(values = c("Synthetic" = 15, "Image" = 16, "Image+Synthetic" = 17, "Full fusion" = 18)) +
+  scale_x_continuous(breaks = c(1, 3, 5)) + scale_y_log10(limits = c(.05, 55)) +
+  labs(x = "Number of retained beam candidates, k", y = "Residual miss probability (%)", title = "(b) Failure probability (log scale)") +
+  theme_pub + theme(legend.position = "none")
+grid_png(list(ggplotGrob(p_cov), ggplotGrob(p_fail)), 1, 2, file.path(figdir, "results_candidate_reliability.png"), 2100, 760)
+
+baseline <- 100 / 32
+img_phi <- .5 * ((clean[2] - baseline) + (clean[3] - clean[1]))
+syn_phi <- .5 * ((clean[1] - baseline) + (clean[3] - clean[2]))
+global <- data.frame(component = factor(c("Chance\nbaseline", "Image\nattribution", "Synthetic\nattribution", "Joint\nprediction")),
+                     x = 1:4, bottom = c(0, baseline, baseline + img_phi, 0),
+                     height = c(baseline, img_phi, syn_phi, clean[3]),
+                     fill = c("#E5E7EB", "#1764AA", "#F28E2B", "#2A9D6F"))
+global$top <- global$bottom + global$height
+global$label_y <- ifelse(global$x %in% c(2, 3), global$bottom + global$height / 2, global$top + 1.2)
+global$label <- ifelse(global$x %in% c(2, 3), sprintf("%+.2f", global$height), sprintf("%.2f", global$height))
+global$label_color <- ifelse(global$x %in% c(2, 3), "white", "black")
+write.csv(global, file.path(out, "derived_xai_global_metrics.csv"), row.names = FALSE)
+p_global <- ggplot(global, aes(x = x, fill = fill)) +
+  geom_rect(aes(xmin = x - .32, xmax = x + .32, ymin = bottom, ymax = top), color = "white") +
+  geom_text(aes(y = label_y, label = label, color = label_color), fontface = "bold", size = 3) +
+  scale_fill_identity() + scale_color_identity() + scale_x_continuous(breaks = 1:4, labels = levels(global$component)) +
+  scale_y_continuous(limits = c(0, 94)) + labs(x = NULL, y = "Top-1 accuracy / contribution (pp)") + theme_pub
+savep(p_global, "xai_global_group_shapley.png", 7, 5.05)
+
+two_group <- function(img, syn, joint) {
+  c(image_phi = .5 * ((img - baseline) + (joint - syn)),
+    synthetic_phi = .5 * ((syn - baseline) + (joint - img)))
+}
+phi <- t(vapply(seq_len(nrow(stress)), function(i) two_group(stress[i, "Image"], stress[i, "Synthetic"], stress[i, "Image+Synthetic"]), numeric(2)))
+colnames(phi) <- c("Image phi", "Synthetic phi")
+rownames(phi) <- conditions
+dominance <- phi[, 1] - phi[, 2]
+write.csv(as.data.frame(phi), file.path(out, "derived_xai_conditioned_metrics.csv"))
+phi_long <- do.call(rbind, lapply(seq_len(nrow(phi)), function(i) {
+  data.frame(Condition = conditions[i], Modality = colnames(phi), Contribution = phi[i, ])
+}))
+phi_long$Condition <- factor(phi_long$Condition, levels = conditions)
+p_phi <- ggplot(phi_long, aes(Modality, Condition, fill = Contribution)) +
+  geom_tile(color = "white") + geom_text(aes(label = sprintf("%+.1f", Contribution)), size = 2.7) +
+  scale_fill_gradient2(low = "#2166AC", mid = "#F7F7F7", high = "#B2182B", midpoint = 0) +
+  labs(x = NULL, y = NULL, fill = "Contribution (pp)", title = "(a) Conditioned modality attributions") + theme_pub
+dom <- data.frame(Condition = factor(conditions, levels = rev(conditions)), Dominance = as.numeric(dominance))
+p_dom <- ggplot(dom, aes(Dominance, Condition, fill = Dominance >= 0)) +
+  geom_col(width = .64) + geom_vline(xintercept = 0) +
+  scale_fill_manual(values = c("TRUE" = "#1764AA", "FALSE" = "#F28E2B"), guide = "none") +
+  labs(x = "Image dominance, phi_I - phi_P (pp)", y = NULL, title = "(b) Attribution dominance") + theme_pub +
+  theme(panel.grid.major.y = element_blank())
+grid_png(list(ggplotGrob(p_phi), ggplotGrob(p_dom)), 2, 1, file.path(figdir, "xai_conditioned_attribution_shift.png"), 1050, 1515)
+
+p_global_small <- p_global + labs(title = "(a) Global group-Shapley") + theme(axis.text.x = element_text(size = 7))
+p_phi_small <- p_phi + labs(title = "(b) Conditioned attributions")
+p_dom_small <- p_dom + labs(title = "(c) Attribution dominance") + theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+grid_png(list(ggplotGrob(p_global_small), ggplotGrob(p_phi_small), ggplotGrob(p_dom_small)), 1, 3, file.path(figdir, "xai_unified_multimodal_explanation.png"), 2150, 780)
+
+sup_conditions <- c("Zeroed\nsynthetic", "Black\nimage", "25%\nbrightness", "Synthetic\nnoise", "DSFS\nperturbation")
+sup_idx <- match(sup_conditions, conditions)
+sup_top1 <- stress[sup_idx, "Image+Synthetic"]
+sup_drop <- clean[3] - sup_top1
+sup_ret <- 100 * sup_top1 / clean[3]
+sup <- data.frame(Condition = factor(sup_conditions, levels = rev(sup_conditions)), Drop = sup_drop, Retained = sup_ret)
+write.csv(sup, file.path(out, "derived_feature_suppression_metrics.csv"), row.names = FALSE)
+p_sup <- ggplot(sup, aes(Drop, Condition, fill = Condition)) +
+  geom_col(show.legend = FALSE, width = .64) +
+  geom_text(aes(label = sprintf("%.2f pp  (%.1f%% retained)", Drop, Retained)), hjust = -.02, size = 2.8) +
+  scale_fill_manual(values = c("Zeroed\nsynthetic" = "#C84C4C", "Black\nimage" = "#D96B43", "25%\nbrightness" = "#F28E2B", "Synthetic\nnoise" = "#E6A23C", "DSFS\nperturbation" = "#2A9D6F")) +
+  scale_x_continuous(limits = c(0, max(sup_drop) + 15)) + labs(x = "Top-1 accuracy drop from clean input (percentage points)", y = NULL) + theme_pub +
+  theme(panel.grid.major.y = element_blank())
+savep(p_sup, "results_feature_suppression_drop.png", 7, 5.15)
+
+best <- apply(stress[, c("Synthetic", "Image")], 1, max)
+gap <- stress[, "Image+Synthetic"] - best
+gap_df <- data.frame(Condition = factor(conditions, levels = rev(conditions)), Gap = as.numeric(gap))
+write.csv(gap_df, file.path(out, "derived_fusion_fallback_gap_metrics.csv"), row.names = FALSE)
+p_gap <- ggplot(gap_df, aes(Gap, Condition, fill = Gap >= 0)) +
+  geom_col(show.legend = FALSE, width = .62) + geom_vline(xintercept = 0) +
+  geom_text(aes(label = sprintf("%+.2f", Gap), hjust = ifelse(Gap >= 0, -.1, 1.1)), size = 2.9) +
+  scale_fill_manual(values = c("TRUE" = "#2A9D6F", "FALSE" = "#C84C4C")) +
+  scale_x_continuous(limits = c(min(-83, min(gap) - 8), max(8, max(gap) + 8))) +
+  labs(x = "Fusion minus best unimodal Top-1 accuracy (pp)", y = NULL) + theme_pub +
+  theme(panel.grid.major.y = element_blank())
+savep(p_gap, "results_fusion_fallback_gap.png", 7, 5.15)
+
+write.csv(as.data.frame(stress), file.path(out, "derived_stress_metrics.csv"), row.names = TRUE)
+writeLines(c(
+  "All result/XAI figures regenerated with R ggplot2 in this fresh run folder.",
+  paste("Source run:", src),
+  "Top-k and DBA values were read from the copied source CSV files in this folder.",
+  "Robustness/XAI panels are fresh derived diagnostics from new clean Top-1 values and stress_projection_factors.csv.",
+  "No prior figure PNG/PDF was copied or used as a plotting source."
+), file.path(out, "README.txt"))
+cat("Generated R/ggplot2 figures in", out, "\n")
+print(list.files(figdir))

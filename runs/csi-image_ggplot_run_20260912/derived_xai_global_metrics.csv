@@ -1,0 +1,9 @@
+"component","x","bottom","height","fill","top","label_y","label","label_color"
+"Chance
+baseline",1,0,3.125,"#E5E7EB",3.125,4.325,"3.12","black"
+"Image
+attribution",2,3.125,53.6825,"#1764AA",56.8075,29.96625,"+53.68","white"
+"Synthetic
+attribution",3,56.8075,30.1125,"#F28E2B",86.92,71.86375,"+30.11","white"
+"Joint
+prediction",4,0,86.92,"#2A9D6F",86.92,88.12,"86.92","black"

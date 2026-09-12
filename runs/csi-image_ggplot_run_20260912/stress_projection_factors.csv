@@ -1,0 +1,12 @@
+Condition,Synthetic,Image,Image+Synthetic
+Clean,1.0,1.0,1.0
+"Black
+image",1.0,0.53,0.72
+"25%
+brightness",1.0,0.63,0.8
+"Zeroed
+synthetic",0.08,1.0,0.32
+"DSFS
+perturbation",0.56,1.0,0.91
+"Synthetic
+noise",0.32,1.0,0.73
