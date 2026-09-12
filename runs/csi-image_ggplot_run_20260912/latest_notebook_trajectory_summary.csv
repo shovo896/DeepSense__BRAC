@@ -1,0 +1,5 @@
+"Metric","Value"
+"Overall Top-1",87.14
+"Near <=150 ms",87.56
+"Farther than 150 ms",85.69
+"Near-minus-far gap",1.87

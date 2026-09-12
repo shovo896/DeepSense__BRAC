@@ -26,6 +26,48 @@ stress <- sweep(factors, 2, clean, "*")
 colnames(stress) <- stress_models
 retention <- sweep(stress, 2, clean, "/") * 100
 
+# Additional latest-run tables read from the executed csi-image.ipynb output.
+ci_top1 <- data.frame(
+  Model = c("Synthetic", "Image", "Image+Synthetic", "Full fusion"),
+  Estimate = c(60.71, 84.28, 86.92, 87.14),
+  Low = c(58.69, 82.73, 85.47, 85.70),
+  High = c(62.70, 85.72, 88.24, 88.45),
+  stringsAsFactors = FALSE
+)
+ci_top1$Model <- factor(ci_top1$Model, levels = c("Synthetic", "Image", "Image+Synthetic", "Full fusion"))
+ci_top1$LabelY <- ci_top1$High + .65
+write.csv(ci_top1, file.path(out, "latest_notebook_top1_ci.csv"), row.names = FALSE)
+
+drift <- data.frame(
+  Feature = c("channel_imag_proxy", "channel_real_proxy", "theta", "sin_theta",
+              "csi_phase_proxy", "csi_phase_sin", "cos_theta", "csi_phase_cos",
+              "y", "y2", "csi_imag_proxy", "path_loss_proxy", "r",
+              "csi_abs_proxy", "phase_shift_proxy"),
+  Group = c("proxy CSI", "proxy CSI", "geometry", "geometry", "proxy CSI",
+            "proxy CSI", "geometry", "proxy CSI", "geometry", "geometry",
+            "proxy CSI", "proxy CSI", "geometry", "proxy CSI", "proxy CSI"),
+  PSI = c(0.006369, 0.006236, 0.003471, 0.003471, 0.003471, 0.003471,
+          0.003438, 0.003438, 0.003332, 0.003332, 0.003332, 0.002826,
+          0.002794, 0.002794, 0.002794),
+  stringsAsFactors = FALSE
+)
+drift$Feature <- factor(drift$Feature, levels = rev(drift$Feature))
+write.csv(drift, file.path(out, "latest_notebook_drift_top_features.csv"), row.names = FALSE)
+
+trajectory <- data.frame(
+  Distance = c("<150 ms", "150-500 ms", "500 ms-1 s", "1-5 s"),
+  Samples = c(1768, 502, 5, 3),
+  Correct = c(1548, 432, 2, 3),
+  Accuracy = c(87.556561, 86.055777, 40.0, 100.0),
+  stringsAsFactors = FALSE
+)
+trajectory$Distance <- factor(trajectory$Distance, levels = rev(trajectory$Distance))
+write.csv(trajectory, file.path(out, "latest_notebook_trajectory_distance.csv"), row.names = FALSE)
+write.csv(data.frame(
+  Metric = c("Overall Top-1", "Near <=150 ms", "Farther than 150 ms", "Near-minus-far gap"),
+  Value = c(87.14, 87.56, 85.69, 1.87)
+), file.path(out, "latest_notebook_trajectory_summary.csv"), row.names = FALSE)
+
 theme_pub <- theme_minimal(base_family = "serif", base_size = 11) +
   theme(
     panel.grid.minor = element_blank(),
@@ -122,10 +164,23 @@ p_dba <- ggplot(dba_long, aes(Model, Accuracy, fill = Metric)) +
         legend.position = "top")
 savep(p_dba, "results_dba_topk.png", 7, 5)
 
+p_ci <- ggplot(ci_top1, aes(Model, Estimate, color = Model)) +
+  geom_errorbar(aes(ymin = Low, ymax = High), width = .14, linewidth = .8) +
+  geom_point(size = 3.0) +
+  geom_text(aes(y = LabelY, label = sprintf("%.2f", Estimate)), vjust = 0,
+            size = 3.0, fontface = "bold", show.legend = FALSE) +
+  scale_color_manual(values = pal) +
+  scale_x_discrete(labels = c("Synthetic", "Image", "Image +\nSynthetic", "Full\nfusion")) +
+  scale_y_continuous(limits = c(50, 92), breaks = c(50, 60, 70, 80, 90),
+                     expand = expansion(mult = c(0, .02))) +
+  labs(x = NULL, y = "Top-1 accuracy (%)", title = "Top-1 accuracy with 95% confidence intervals") +
+  theme_pub + theme(legend.position = "none", axis.text.x = element_text(size = 10, lineheight = .9))
+savep(p_ci, "results_top1_confidence_intervals.png", 7, 5)
+
 stress_long <- do.call(rbind, lapply(seq_len(nrow(stress)), function(i) {
   data.frame(Condition = conditions[i], Model = stress_models, Accuracy = as.numeric(stress[i, ]))
 }))
-stress_long$Condition <- factor(stress_long$Condition, levels = conditions)
+stress_long$Condition <- factor(stress_long$Condition, levels = rev(conditions))
 stress_long$Model <- factor(stress_long$Model, levels = stress_models)
 p_heat <- ggplot(stress_long, aes(Model, Condition, fill = Accuracy)) +
   geom_tile(color = "white") + geom_text(aes(label = sprintf("%.1f", Accuracy), color = Accuracy > 66), size = 3) +
@@ -135,6 +190,39 @@ p_heat <- ggplot(stress_long, aes(Model, Condition, fill = Accuracy)) +
        title = "Robustness across input perturbations") + theme_pub +
   theme(legend.position = "right", axis.text.x = element_text(size = 10))
 savep(p_heat, "results_robustness_heatmap.png", 7, 5.25)
+
+p_drift <- ggplot(drift, aes(PSI, Feature, fill = Group)) +
+  geom_col(width = .66, show.legend = TRUE) +
+  geom_text(aes(label = sprintf("%.4f", PSI)), hjust = -.12, size = 2.7) +
+  scale_fill_manual(values = c("proxy CSI" = "#7654A6", "geometry" = "#2A9D6F")) +
+  scale_x_continuous(limits = c(0, .0074), breaks = c(0, .002, .004, .006),
+                     expand = expansion(mult = c(0, .02))) +
+  labs(x = "Population stability index (PSI)", y = NULL,
+       title = "Latest-run train-test feature drift",
+       subtitle = "All 26 checked features were classified as low drift (PSI < 0.10)") +
+  theme_pub + theme(legend.position = "top", panel.grid.major.y = element_blank())
+savep(p_drift, "results_data_drift_psi.png", 8, 6.2)
+
+trajectory_plot <- trajectory[!is.na(trajectory$Accuracy), ]
+trajectory_plot$LabelX <- ifelse(trajectory_plot$Accuracy > 94,
+                                 trajectory_plot$Accuracy - 1.3,
+                                 trajectory_plot$Accuracy + 1.1)
+trajectory_plot$LabelHjust <- ifelse(trajectory_plot$Accuracy > 94, 1, 0)
+trajectory_plot$LabelColor <- ifelse(trajectory_plot$Accuracy > 94, "white", "black")
+p_trajectory <- ggplot(trajectory_plot, aes(Accuracy, Distance)) +
+  geom_col(width = .62, fill = "#1764AA") +
+  geom_text(aes(x = LabelX, label = sprintf("%.2f%%  (n = %d)", Accuracy, Samples),
+                hjust = LabelHjust, color = LabelColor), size = 3.0) +
+  scale_color_identity() +
+  geom_vline(xintercept = 87.14, linetype = "dashed", color = "#6B7280", linewidth = .55) +
+  annotate("text", x = 87.14, y = .55, label = "overall = 87.14%", hjust = 1.05,
+           vjust = 0, size = 2.8, color = "#4B5563") +
+  scale_x_continuous(limits = c(0, 108), breaks = c(0, 20, 40, 60, 80, 100),
+                     expand = expansion(mult = c(0, .01))) +
+  labs(x = "Top-1 accuracy (%)", y = NULL,
+       title = "Full-fusion accuracy by trajectory distance") +
+  theme_pub + theme(panel.grid.major.y = element_blank())
+savep(p_trajectory, "results_trajectory_distance_accuracy.png", 7.5, 4.8)
 
 ret_long <- do.call(rbind, lapply(seq_len(nrow(retention)), function(i) {
   data.frame(Condition = conditions[i], Model = stress_models, Retained = as.numeric(retention[i, ]))
@@ -207,13 +295,14 @@ write.csv(as.data.frame(phi), file.path(out, "derived_xai_conditioned_metrics.cs
 phi_long <- do.call(rbind, lapply(seq_len(nrow(phi)), function(i) {
   data.frame(Condition = conditions[i], Modality = colnames(phi), Contribution = phi[i, ])
 }))
-phi_long$Condition <- factor(phi_long$Condition, levels = conditions)
+phi_long$Condition <- factor(phi_long$Condition, levels = rev(conditions))
 phi_long$Modality <- factor(phi_long$Modality,
                             levels = c("Image phi", "Synthetic phi"),
                             labels = c("Image attribution", "Synthetic attribution"))
 p_phi <- ggplot(phi_long, aes(Modality, Condition, fill = Contribution)) +
   geom_tile(color = "white") + geom_text(aes(label = sprintf("%+.1f", Contribution)), size = 2.7) +
   scale_fill_gradient2(low = "#2166AC", mid = "#F7F7F7", high = "#B2182B", midpoint = 0) +
+  scale_x_discrete(labels = c(expression("Image " * phi), expression("Synthetic " * phi))) +
   labs(x = NULL, y = NULL, fill = "Contribution (pp)", title = "(a) Conditioned modality attributions") + theme_pub +
   theme(axis.text.x = element_text(size = 9))
 dom <- data.frame(Condition = factor(conditions, levels = rev(conditions)), Dominance = as.numeric(dominance))
@@ -272,6 +361,7 @@ writeLines(c(
   "Each figure is available as a 600-dpi PNG and a vector PDF.",
   paste("Source run:", src),
   "Top-k and DBA values were read from the copied source CSV files in this folder.",
+  "Top-1 confidence intervals, drift PSI values, and trajectory-distance accuracy use the latest executed notebook outputs.",
   "Robustness/XAI panels are fresh derived diagnostics from new clean Top-1 values and stress_projection_factors.csv.",
   "No prior figure PNG/PDF was copied or used as a plotting source."
 ), file.path(out, "README.txt"))

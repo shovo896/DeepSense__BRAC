@@ -1,0 +1,16 @@
+"Feature","Group","PSI"
+"channel_imag_proxy","proxy CSI",0.006369
+"channel_real_proxy","proxy CSI",0.006236
+"theta","geometry",0.003471
+"sin_theta","geometry",0.003471
+"csi_phase_proxy","proxy CSI",0.003471
+"csi_phase_sin","proxy CSI",0.003471
+"cos_theta","geometry",0.003438
+"csi_phase_cos","proxy CSI",0.003438
+"y","geometry",0.003332
+"y2","geometry",0.003332
+"csi_imag_proxy","proxy CSI",0.003332
+"path_loss_proxy","proxy CSI",0.002826
+"r","geometry",0.002794
+"csi_abs_proxy","proxy CSI",0.002794
+"phase_shift_proxy","proxy CSI",0.002794

@@ -1,0 +1,5 @@
+"Model","Estimate","Low","High","LabelY"
+"Synthetic",60.71,58.69,62.7,63.35
+"Image",84.28,82.73,85.72,86.37
+"Image+Synthetic",86.92,85.47,88.24,88.89
+"Full fusion",87.14,85.7,88.45,89.1
