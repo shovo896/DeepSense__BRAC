@@ -1,0 +1,5 @@
+Model,DBA@1,DBA@3,DBA@5
+Synthetic,87.09,97.34,99.1
+Image,95.55,99.29,99.68
+Image+Synthetic,96.72,99.5,99.74
+Full fusion,96.75,99.5,99.72

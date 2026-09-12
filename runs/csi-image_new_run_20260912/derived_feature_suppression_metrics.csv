@@ -1,0 +1,11 @@
+condition,top1,drop_pp,retained_pct
+"Synthetic vector
+zeroed",27.814400000000003,59.105599999999995,32.0
+"Visual content
+black frame",62.5824,24.337600000000002,72.0
+"Visual intensity
+25% brightness",69.536,17.384,80.0
+"Synthetic precision
+noise",63.4516,23.468400000000003,73.0
+"Synthetic structure
+DSFS perturbation",79.0972,7.822800000000001,91.0

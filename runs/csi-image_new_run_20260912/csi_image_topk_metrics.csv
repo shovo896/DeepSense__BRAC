@@ -1,0 +1,5 @@
+Model,Top-1,Top-3,Top-5
+Synthetic,60.71,91.44,97.5
+Image,84.28,98.73,99.34
+Image+Synthetic,86.92,99.03,99.56
+Full fusion,87.14,99.12,99.6
