@@ -354,6 +354,44 @@ p_gap <- ggplot(gap_df, aes(Gap, Condition, fill = Gap >= 0)) +
   theme(panel.grid.major.y = element_blank())
 savep(p_gap, "results_fusion_fallback_gap.png", 7, 5.15)
 
+beam_metric_file <- file.path(src, "beam_index_deviation_metrics.csv")
+if (file.exists(beam_metric_file)) {
+  beam <- read.csv(beam_metric_file, check.names = FALSE, stringsAsFactors = FALSE)
+  beam_order <- c("Synthetic", "Image", "Image+Synthetic", "Full fusion")
+  beam <- beam[match(beam_order, beam$Model), , drop = FALSE]
+  beam$Model <- factor(beam$Model, levels = beam_order)
+  beam_metrics <- c(
+    "Mean |index deviation| among misses",
+    "Median |index deviation| among misses",
+    "Max |index deviation| among misses"
+  )
+  beam_labels <- c("Mean", "Median", "Maximum")
+  beam_long <- do.call(rbind, lapply(seq_along(beam_metrics), function(i) {
+    data.frame(
+      Model = beam$Model,
+      Metric = beam_labels[i],
+      Deviation = beam[[beam_metrics[i]]],
+      stringsAsFactors = FALSE
+    )
+  }))
+  beam_long$Metric <- factor(beam_long$Metric, levels = beam_labels)
+  beam_long$Label <- sprintf("%.2f", beam_long$Deviation)
+  p_beam <- ggplot(beam_long, aes(Model, Deviation, fill = Metric)) +
+    geom_col(position = position_dodge(width = .72), width = .66, color = "white") +
+    geom_text(aes(label = Label), position = position_dodge(width = .72),
+              vjust = -0.35, size = 2.8, fontface = "bold") +
+    scale_fill_manual(values = c("Mean" = "#1764AA", "Median" = "#F28E2B", "Maximum" = "#2A9D6F")) +
+    scale_x_discrete(labels = c("Synthetic", "Image", "Image +\nSynthetic", "Full\nfusion")) +
+    scale_y_continuous(limits = c(0, max(beam_long$Deviation, na.rm = TRUE) * 1.18),
+                       expand = expansion(mult = c(0, .02))) +
+    labs(x = NULL, y = "Absolute beam-index deviation among Top-1 misses",
+         title = "Severity of Top-1 misses by model",
+         subtitle = "Mean, median, and maximum |predicted index - true index| over misses") +
+    theme_pub + theme(legend.position = "top", axis.text.x = element_text(size = 10, lineheight = .9))
+  savep(p_beam, "results_beam_index_deviation.png", 7.6, 5.2)
+  write.csv(beam, file.path(out, "beam_index_deviation_metrics.csv"), row.names = FALSE)
+}
+
 write.csv(as.data.frame(stress), file.path(out, "derived_stress_metrics.csv"), row.names = TRUE)
 writeLines(c(
   "All result/XAI figures regenerated with R ggplot2 in this fresh run folder.",
