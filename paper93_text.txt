@@ -1,0 +1,419 @@
+2026 IEEE International Women in Engineering (WIE) Conference on Electrical and Computer Engineering (WIECON-ECE)
+30–31 October 2026, Southeast University, Dhaka, Bangladesh
+
+
+
+
+       Bellman-Guided Warm-Start Search for LSTM
+            Configuration in ECG Forecasting
+                                          Md.Ahadul Haque Suvo and Mohana Chowdhury
+                                         Aviation and Aerospace University, Bangladesh
+                                         Old Airport, Tejgaon, Dhaka 1215, Bangladesh
+                                Email: suvo_23024006@aaub.edu.bd; mohanachy2004@gmail.com
+
+
+   Abstract—Sequential hyperparameter searches often discard     procedure that retrains every nearby configuration from scratch
+trained parameters between evaluations, even when consecutive    may therefore spend most of its budget relearning transferable
+candidates differ only locally. We investigate whether conservative
+                                                                 structure.
+checkpoint inheritance improves a small Q-learning search for
+LSTM-based electrocardiogram (ECG) forecasting. Hidden width,       Existing HPO strategies address evaluation cost in different
+recurrent depth, and dropout define an 18-state Markov decision  ways. Random search is a strong baseline [5]; Bayesian opti-
+                                                                 mization uses a surrogate to prioritize informative evaluations
+process with seven coordinate-wise actions. To separate controller,
+optimizer, and inheritance effects, we conduct five controlled   [6]; successive halving allocates progressively larger budgets
+search variants over five declared random seeds. Candidate       to promising candidates [7], [8]; and BOHB combines model-
+evaluations receive three epochs, whereas each validation-selected
+architecture is reinitialized and trained under a common Adam    based proposal with bandit allocation [9]. RL-based NAS
+protocol for at most 50 epochs with early stopping. The          instead represents architecture design as a sequence of rewarded
+official ECG5000 test partition remains untouched until final    decisions [10]. These approaches motivate a narrower question:
+evaluation. Q-learning with validation-gated reuse obtains test  when candidate LSTMs differ by a single local edit, can
+MSE 0.02355±0.00162 and R2 = 0.9616±0.0026 (mean and 95%         a transparent controller exploit compatible weights without
+Student-t interval half-width). A Q-learning cold-start search is
+numerically better at MSE 0.02288 ± 0.00092, while the intervals obscuring what is being compared?
+overlap. Random control, SGD-search, and direct-reuse variants      We study this question in the finite design space encoded
+also fall within a narrow performance band. Thus, the controlled by the supplied notebook. A tabular Q-learning agent modifies
+evidence does not establish a statistically resolved advantage for
+                                                                 one hyperparameter at a time, and a strict shape test determines
+Q-learning or checkpoint inheritance; instead, it shows that the whether the next candidate inherits the preceding checkpoint.
+earlier large gain was driven by jointly changing optimizer and
+effective training age. The principal contribution is a leakage-
+                                                                 The resulting method is deliberately modest in scale, but fully
+controlled, reproducible audit of Bellman-guided warm-start      inspectable. Its contributions are:
+search and its computational trade-offs.                            • a finite-state formulation of LSTM width, depth, and
+   Index Terms—electrocardiogram, LSTM, Q-learning, Bellman            dropout that exposes every controller transition;
+equation, hyperparameter optimization, time-series forecasting,     • a validation-gated inheritance rule that compares compat-
+weight reuse
+                                                                       ible warm and cold candidates under equal per-episode
+                                                                       budgets;
+                      I. I NTRODUCTION
+                                                                    • a five-seed, one-factor-at-a-time ablation of controller, opti-
+   Electrocardiograms (ECGs) couple abrupt local morphology            mizer, and reuse, followed by common-protocol retraining;
+with longer temporal dependencies, making them a demanding             and
+setting for sequential prediction. Open resources such as           • a trace-disjoint development split and untouched official
+PhysioNet [1] and the UCR Time Series Archive [2] support              test evaluation with uncertainty and compute reporting.
+reproducible study of these signals. Although ECG5000 is            The experiment is an algorithmic case study rather than a
+typically used for classification, its traces also admit a self- clinical evaluation. Its central result is deliberately conservative:
+supervised forecasting task: infer the next standardized am- after confounds are controlled, the tested search variants are
+plitude from a fixed history. This task probes short-horizon not statistically separated by their 95% intervals.
+temporal representation without treating the diagnostic class
+                                                                                        II. R ELATED W ORK
+label as a target.
+   LSTM performance in this regime is governed not only A. Deep Models for Time Series
+by learned weights but also by architectural and optimization       LSTM introduced gated memory as a mechanism for
+choices. Width controls state capacity, depth determines the preserving gradients over long sequences [3]. Later empirical
+recurrent hierarchy, and dropout regularizes inter-layer com- work showed that robust baselines and tuned components
+munication; optimizer and training duration alter the solution often matter more than increasingly elaborate gate variants [4].
+reached within any fixed architecture. Empirical comparisons of Hybrid architectures such as LSTM–FCN combine recurrent
+LSTM variants show that these apparently routine choices can and convolutional pathways [11], while large-scale evalua-
+dominate marginal changes to the cell design [3], [4]. A search tions across UCR datasets document substantial sensitivity
+
+
+
+979-8-3195-1444-8/26/$31.00 © 2026 IEEE
+to architecture and preprocessing [12]. Forecasting surveys                               III. M ETHODOLOGY
+likewise conclude that recurrent models remain competitive           A. Problem Statement
+when validation and model selection are handled carefully [13],
+                                                                       Let Dtr and Dval denote the training and validation sets
+[14].
+                                                                     of input windows and next-sample targets. For an LSTM
+   Recent forecasting research has broadened the architectural       configuration λ = (H, L, D), training procedure A, and
+landscape. Informer targets efficient long-horizon attention [15];   parameters θ, the validation objective is
+PatchTST tokenizes local temporal patches [16]; TimesNet
+represents temporal variation in two dimensions [17]; DLinear                               1       X                    2
+                                                                            Lval (λ, θ) =                  (y − fλ,θ (X)) . (1)
+demonstrates that carefully designed linear baselines can rival                           |Dval |
+                                                                                                  (X,y)∈Dval
+substantially more complex models [18]; and ModernTCN
+revisits convolution with enlarged effective receptive fields        Conventional HPO seeks λ∗ = arg minλ∈Λ Lval (λ, A(λ))
+[19]. These methods were evaluated primarily on long-horizon         under an implicit independence assumption: each λ is trained
+benchmarks, whereas our endpoint is one-step prediction from a       without reference to previous candidates. Checkpoint inheri-
+length-20 ECG window. Their published numbers are therefore          tance violates this assumption. The observed loss becomes path-
+not directly comparable to ours. We use them to position the         dependent because it reflects both the current architecture and
+forecaster class, while the controlled empirical comparison          the optimization history carried into it. We therefore represent
+addresses the paper’s actual variable of interest—the search         search as a finite-horizon decision process with return
+policy and reuse mechanism—under an identical LSTM family,                        K−k−1
+                                                                                   X
+split, and compute accounting.                                             Gk =           γ j rk+j+1 ,    rk+1 = −Lval,k+1 ,      (2)
+   Our forecaster is intentionally minimal: an LSTM maps                            j=0
+
+a univariate window to its final hidden state, and a linear          over K = 12 episodes. Search selects the architecture
+head predicts the subsequent sample. Dropout is searchable           associated with minimum validation MSE rather than the
+because it can limit co-adaptation [20]; under the recurrent         terminal exploratory state. The selected architecture is then
+implementation used here, however, it acts only between              reinitialized and trained by the common final protocol, so
+stacked layers and is inactive for L = 1.                            inherited parameters and optimizer age cannot enter the reported
+                                                                     test predictor.
+
+B. Sequential Configuration Search                                   B. Forecasting Task and LSTM
+                                                                   Let x = (x1 , . . . , x140 ) be a standardized ECG trace.
+   Bellman’s dynamic-programming view of sequential deci- With window length w = 20, each valid position yields the
+sions [21] underlies Q-learning, which estimates action values supervised pair
+without an explicit transition model [22]. RL-based NAS
+applies this principle to architecture generation [10]. ENAS                  Xt = [xt−w , . . . , xt−1 ],     yt = xt .          (3)
+reduces its cost through shared parameters [23], while network-
+                                                                 The LSTM consumes Xt sequentially. Its gated update can be
+transformation methods preserve compatible weights as a graph
+                                                                 written compactly as
+evolves [24]. Such reuse is computationally attractive, but it
+couples a candidate’s measured quality to its optimization               it = σ(Wi xt + Ui ht−1 + bi ),
+history.                                                                 ft = σ(Wf xt + Uf ht−1 + bf ),
+   The present search occupies a deliberately restricted point          ot = σ(Wo xt + Uo ht−1 + bo ),
+between black-box HPO and full NAS. Each action edits
+at most one coordinate of a fixed LSTM family, so the                   c̃t = tanh(Wc xt + Uc ht−1 + bc ),
+transition graph is explicit and the value function remains             ct = ft ⊙ ct−1 + it ⊙ c̃t , ht = ot ⊙ tanh(ct ),          (4)
+tabular. Checkpoint reuse is sequential rather than supernet- The final hidden state is mapped to ŷ = w⊤ h + b by a linear
+                                                                                                           t       t
+based and is permitted only when all parameter shapes agree; regression head. Candidate quality is measured by
+Adam [25] then performs the short local update. This restriction
+                                                                                N                                 N
+sacrifices architectural breadth, but makes the interaction                  1 X               2               1 X
+between controller state, model compatibility, and accumulated    MSE    =        (yn −  ŷ n )  ,  MAE      =       |yn − ŷn |. (5)
+                                                                            N n=1                              N n=1
+training directly auditable.
+   Unlike claims based on an unmatched end-to-end baseline, C. LSTM Configuration as an MDP
+our confirmatory experiment compares Q-learning with a             The controller state s = (H, L, D) records the hidden width,
+matched random controller and independently changes the number of recurrent layers, and dropout rate:
+search optimizer and reuse policy. All selected architectures
+                                                                   H ∈ {32, 64, 128}, L ∈ {1, 2}, D ∈ {0, 0.2, 0.4}. (6)
+are subsequently reinitialized and trained by the same final
+optimizer. This two-level design distinguishes search-path The Cartesian product contains 18 states. Seven actions increase
+quality from the advantage of carrying older parameters into or decrease a single coordinate, or preserve the current
+the reported predictor.                                          configuration. Boundary clipping maps infeasible outward
+    ECG5000 trace                                            Configurable LSTM
+                                                                                   Algorithm 1 Warm-Start Q-Learning for LSTM Configuration
+                                 Standardize and
+     140 samples                  slide w = 20                    H, L, D          Require: Dtr , Dval , state set S, actions U
+                                                                                   Ensure: Best checkpoint b∗ and episode log B
+                                                                                    1: Set s0 = (64, 1, 0), Q(s, a) = 0, θ− ← ∅, B ← ∅
+                                   Next-sample
+                                                                                    2: for k = 1, . . . , 12 do
+    Validation MSE                                             Last hidden state
+     r = −MSE                      forecast ŷt                 + linear head
+                                                                                    3:     Select ak by an ϵ-greedy policy, ϵ = 0.5
+                                                                                    4:     Set sk+1 ← T (sk , ak ) and construct its LSTM
+                 reward                                                             5:     If shapes match, train inherited and fresh branches for three epochs;
+                                                                                       otherwise train the fresh branch
+                            Q-agent: s = (H, L, D)                                  6:     Retain the branch with lower validation MSE
+                                 local action a                   configure         7:     Evaluate RMSE, MAE, and R2 on Dval
+                                                                                    8:     Set rk ← −MSEk and update Q using (7)
+Fig. 1. Block-wise architecture of the Q-guided ECG forecaster. Solid arrows        9:     Save the checkpoint; append (sk+1 , ak , rk ) and metrics to B
+form the prediction path; dashed arrows close the search loop.                     10: end for
+                                                                                   11: Select λ∗ ← arg minb∈B MSEval (b)
+                                                                                   12: Reinitialize fλ∗ ; train with common Adam/early stopping
+           Q-agent selects a local action from state s = (H, L, D)                 13: Evaluate the restored checkpoint once on Dtest
+                                                                                   14: return fλ∗ and search log B
+
+           Clipped transition s′ = T (s, a) and LSTM construction
+                                                                                                                 TABLE I
+                                                                                               C ONFIRMATORY E XPERIMENTAL C ONFIGURATION
+           If shapes match, instantiate inherited and fresh branches;
+                         otherwise use a fresh model
+                                                                                     Setting                              Value
+                                                                                     Official development / test traces   500 / 4,500
+    Give each branch the same 3-epoch budget; retain lower validation MSE
+                                                                                     Forecast window / target             20 / next sample
+                                                                                     Used windows per seed                20,000 train / 5,000 validation
+                                                                                     Batch size                           512
+              Return r = −MSE and apply the Bellman update
+                                                                                     Episodes / epochs per episode        12 / 3
+                                                                                     Agent (α, γ, ϵ)                      (0.4, 0.8, 0.5)
+      Fig. 2. One episode of the validation-gated warm-start search.                 Search seeds                         11, 22, 33, 44, 55
+                                                                                     Final training                       Adam, max. 50 epochs, patience 5
+                                                                                     Selection / final objective          validation MSE / untouched test
+
+moves to self-transitions. Figure 1 summarizes the resulting
+closed loop: the deterministic transition T (s, a) configures the
+                                                                  sharing [23], reuse remains local in time and no parameters
+forecaster, whose validation loss supplies the controller reward.
+                                                                  are shared concurrently across candidates.
+   After the LSTM specified by s′ = T (s, a) is trained, the
+                                                                     The reported predictor is additionally decoupled from search
+environment returns r = − MSEval . The agent then applies
+                                                                  age. After 12 episodes, the architecture with minimum valida-
+the one-step Q-learning update
+                         h                                 i      tion MSE is selected, all inherited parameters and optimizer
+ Q(s, a) ← Q(s, a) + α r + γ max       Q(s′ ′
+                                           , a ) − Q(s,  a)  , (7)state are discarded, and the architecture is trained from scratch
+                                   a′
+                                                                  with Adam for at most 50 epochs. Early stopping with patience
+with learning rate α = 0.4 and discount factor γ = 0.8. five restores the best validation checkpoint. Consequently, test
+An ϵ-greedy policy (ϵ = 0.5) alternates uniformly random performance reflects a common final-training protocol rather
+actions with greedy selection. All action values are initialized than unequal checkpoint age accumulated during search.
+to zero; the trajectory begins at (64, 1, 0) and terminates after
+12 episodes.                                                                      IV. E XPERIMENTAL P ROTOCOL
+                                                                ECG5000 is distributed through the UCR/UEA Time Series
+D. Compatible-Weight Reuse                                   Classification Archive [2], [26]. The archive documents that
+   Figure 2 details a search episode. After constructing the the 5,000 beats originate from the PhysioNet BIDMC Con-
+candidate specified by s′ , the procedure compares every gestive Heart Failure record chf07 [1]; individual beats were
+state-dictionary tensor with the preceding checkpoint. Shape extracted, length-normalized to 140 samples, and automatically
+agreement is only a memory-safety condition: it ensures that annotated. We retain the archive’s official 500/4,500 train/test
+a checkpoint can be loaded, but it cannot guarantee positive partition. For each seed, the 500 development traces are
+transfer, global optimality, or Q-learning convergence in a divided 80/20 into trace-disjoint training and validation sets,
+12-step horizon. We therefore introduce a validation gate. stratified by the supplied class label when feasible. Labels
+Whenever shapes match, an inherited branch and a freshly are used only for stratification, never as forecasting targets.
+initialized branch receive the same three-epoch budget; the A scalar standardizer is fitted exclusively to training-trace
+lower-validation-MSE branch becomes the next checkpoint. samples and then applied to validation and test traces. Windows
+Any mismatch triggers a cold start directly. This empirical are generated only after partitioning, preventing overlapping
+rollback rule prevents an observed harmful transfer from windows from a trace from crossing development subsets. The
+propagating, but it is not a theoretical proof that negative official test split is not accessed by the controller, early stopping,
+transfer is impossible. In contrast to ENAS-style supernet or architecture selection.
+                                                                               With 20,000 training windows and a batch size of 512,
+                                                                            each epoch contains 40 mini-batches, including one partial
+                                                                            batch, so an ungated episode performs 120 updates. A gated
+                                                                            compatible transition evaluates two branches and therefore
+                                                                            performs 240. Across seeds, the observed total—including
+                                                                            common final retraining—ranges from 3,320 mean updates
+                                                                            for cold start to 4,224 for random gated reuse; the primary
+                                                                            gated-Q arm averages 4,128 updates. Corresponding CPU wall
+                                                                            times are reported with the results. The gate is therefore a
+                                                                            safety mechanism with measurable overhead rather than free
+                                                                            protection.
+                                                                               For input dimension d, recurrent width H, L layers, and win-
+Fig. 3. An ECG5000 trace visualized in the source notebook. The class label dow   length w, a forward/backward pass scales approximately
+is not used by the forecasting target.                                      as O(wL(H 2 + dH)). Moving from one ECG lead to d leads
+                                                                            increases the first-layer input term linearly, while recurrent H 2
+                                  TABLE II                                  terms dominate at larger widths. The present Q table has only
+             T RAINABLE PARAMETERS BY W IDTH AND D EPTH                     18 × 7 = 126 entries and is negligible in memory; however,
+                                                                            adding m values for a new discrete hyperparameter multiplies
+                H    L=1          L=2     Two-/one-layer ratio
+                                                                            the state count by m. Thus, tabular control scales poorly with
+                32    4,513      12,961                2.87×                an expanded architectural action space even though the current
+                64   17,217      50,497                2.93×
+              128    67,201     199,297                2.97×                18-state  controller is inexpensive. Larger multi-lead studies
+                                                                            should replace the table or factor the action representation,
+                                                                            while reporting device memory, latency, and energy alongside
+   Five arms share the state space, action set, reward, per- error.
+candidate epoch budget, data partitions, and seeds: Q + Adam +
+                                                                                            V. R ESULTS AND D ISCUSSION
+gated reuse (primary), random + Adam + gated reuse (controller
+ablation), Q + SGD + gated reuse (search-optimizer ablation), A. Controlled Ablation on the Untouched Test Split
+Q + Adam + cold start (reuse ablation), and Q + Adam + direct                  Table III reports the confirmatory results. The primary Q
+reuse (gate ablation). Adam or SGD state is freshly initialized + Adam + gated-reuse arm reaches MSE 0.02355 ± 0.00162,
+at every candidate evaluation; only model parameters may be MAE 0.08920±0.00332, and R2 = 0.9616±0.0026. Replacing
+inherited. Search compute and wall time include both branches Q-learning with a matched random controller changes mean
+of the validation gate. After search, every selected architecture MSE by only 8.8 × 10−4 . Replacing Adam by SGD during
+is reinitialized with the same seed offset and optimized by the search changes it by 1.42 × 10−3 . Neither contrast is resolved
+common final protocol. We report means and two-sided 95% by the corresponding 95% intervals.
+Student-t interval half-widths over five seeds.                                Most importantly, removing reuse does not degrade the final
+   In addition to (5), the recorded metrics are                             predictor. Q + Adam + cold start obtains the lowest mean MSE,
+                    √
+                                                P
+                                                     (yn − ŷn )2           0.02288±0.00092, and highest mean R2 , 0.9627±0.0015. Di-
+        RMSE = MSE,                   R2 = 1 − Pn               2
+                                                                  .     (8) rect reuse and validation-gated reuse are likewise close. Because
+                                                    n (yn − ȳ)
+                                                                            every selected architecture was retrained from scratch with the
+MSE serves as both the training-aligned selection objective same final optimizer, these results compare the configurations
+and the controller reward. MAE provides a complementary discovered by each search rather than checkpoints of unequal
+linear-error measure, while RMSE restores the scale of the age. The earlier tenfold contrast between manual SGD/cold
+standardized target. Test MSE, RMSE, MAE, and R2 are start and Adam/warm start is therefore not retained as evidence
+aggregated independently across seeds; intervals are computed for RL or reuse.
+from the seed-level measurements rather than treating correlated
+windows as independent replicates.                                          B. Negative Transfer, Search Stability, and Cost
+                                                                           The gate never supplies a theorem against negative transfer;
+A. Model Size and Evaluation Budget                                     it supplies an observable counterfactual whenever inheritance
+   For scalar input and output, a one-layer LSTM contains               is shape-compatible. Its practical cost is clear: the primary
+4H 2 + 13H + 1 trainable parameters. A two-layer model has              gated arm averages 808 more gradient updates than cold start.
+12H 2 + 21H + 1, including both recurrent layers and the linear         Mean wall times are 175.2 s for gated Q, 161.8 s for gated
+head. As Table II shows, the design space ranges from 4,513             random, 146.6 s for gated Q with SGD, 203.0 s for cold-start
+to 199,297 parameters. Width and depth therefore change the             Q, and 167.3 s for direct reuse. Wall time is noisy on a shared
+memory and computational requirements substantially; dropout            CPU and does not strictly track update count, so updates are
+changes neither the parameter count nor the tensor shapes.              the more portable compute measure.
+                                                               TABLE III
+F IVE -S EED C ONTROLLED A BLATION ON THE O FFICIAL ECG5000 T EST PARTITION . VALUES A RE M EAN ± 95% S TUDENT-t I NTERVAL H ALF -W IDTH .
+
+          Search variant                    Test MSE           Test RMSE               Test MAE                Test R2       Mean updates
+          Q + Adam + gated reuse         .02355 ± .00162     .15341 ± .00529       .08920 ± .00332           .9616 ± .0026       4,128
+          Random + Adam + gated reuse    .02443 ± .00301     .15616 ± .00940       .09057 ± .00388           .9602 ± .0049       4,224
+          Q + SGD + gated reuse          .02497 ± .00140     .15798 ± .00443       .09169 ± .00150           .9593 ± .0023       4,184
+          Q + Adam + cold start         .02288 ± .00092     .15124 ± .00304       .08833 ± .00248           .9627 ± .0015        3,320
+          Q + Adam + direct reuse        .02380 ± .00188     .15420 ± .00611       .08957 ± .00366           .9612 ± .0031       3,344
+
+
+
+   The selected states vary across seeds; no single (H, L, D)                                     TABLE IV
+dominates. This variability, together with overlapping test             R ESIDUAL T HREATS TO VALIDITY AND R ECOMMENDED M ITIGATIONS
+intervals and a 12-episode horizon that covers only a small            Residual limitation    Implication                Recommended mitigation
+fraction of the 18 × 7 state–action pairs, provides no conver-
+                                                                       Single-record          No patient-level           Independent multi-patient cohorts
+gence or local-minimum-avoidance guarantee. The defensible             provenance             independence
+conclusion is consequently narrower: within this budget, Q-            Five-seed evaluation   Limited precision and      Larger paired-seed analysis
+                                                                                              statistical power
+learning, random control, and the tested reuse policies discover       Tabular controller     State-space growth under   Factorized or learned controller
+architectures whose common-protocol performance is similar.                                   added dimensions
+                                                                       Validation-gate        Unequal optimization       Gradient-budget-matched
+A larger action space would require more search repetitions or         overhead               expenditure                comparison
+a function approximator, not an extrapolation from the current         One-step forecast      No evidence for            Endpoint-matched modern
+                                                                       horizon                long-horizon forecasting   baselines
+table.                                                                 Nonclinical target     No diagnostic or safety    Clinically defined evaluation
+   Tensor-shape agreement also remains an incomplete semantic                                 interpretation             protocol
+
+criterion. A dropout change at L = 1 preserves every
+tensor but changes no active recurrent operation, whereas a
+depth change invalidates the full checkpoint despite shared            supervision. Prediction error on this endpoint cannot be
+substructure. Partial module transfer and explicit inherited-          interpreted as diagnostic accuracy, clinical benefit, or safety.
+parameter fractions are promising extensions [24], but they               The controlled ablations separate the dominant implementa-
+must be evaluated under the same fresh-final-training control          tion choices more rigorously than the original joint comparison,
+used here.                                                             but they do not constitute a complete 2 × 2 × 3 factorial design.
+                                                                       The validation-gated inheritance policy also incurs additional
+      VI. T HREATS TO VALIDITY AND F UTURE W ORK                       optimization steps, which complicates comparisons based solely
+   The revised evaluation protocol mitigates the principal             on elapsed time or episode count. Future studies should
+sources of information leakage identified in the initial imple-        employ paired random seeds, matched total gradient budgets,
+mentation. Complete ECG traces are assigned to development             and complementary search baselines such as Hyperband and
+partitions before window extraction, normalization statistics          BOHB. Representative modern forecasting architectures [16]–
+are estimated exclusively from the training partition, and the         [19] should likewise be evaluated using the same partitions,
+official test partition is withheld from hyperparameter search,        horizon, preprocessing pipeline, and reporting protocol. Robust
+checkpoint selection, and early stopping. Moreover, every              generalization claims additionally require independent, multi-
+selected architecture is reinitialized and optimized under a           patient and preferably multi-lead ECG cohorts.
+common final-training protocol, while the search is repeated
+using five prespecified random seeds. These controls substan-          A. Reproducibility and Ethical Scope
+tially improve internal validity; however, they do not eliminate          The accompanying experimental workflow records the data
+sampling uncertainty. In particular, five repetitions provide          source, partition assignments, random seeds, sample counts,
+limited statistical power, and overlap between confidence              controller settings, state transitions, compatibility checks, gate
+intervals must not be interpreted as evidence of equivalence.          outcomes, final-training trajectories, gradient-update counts,
+Establishing practical equivalence would require a prospectively       execution times, per-seed test scores, and aggregate uncertainty
+defined equivalence margin and a larger paired-seed study.             estimates. Machine-readable logs are retained for episode-level
+   External validity is constrained by the provenance of               decisions, training histories, seed-level outcomes, and summary
+ECG5000. The 5,000 beats originate from a single record                statistics without exposing implementation-specific filenames in
+of a patient with severe congestive heart failure; consequently,       the manuscript. Full computational replay additionally requires
+the official test partition is disjoint at the beat level but cannot   a version-locked environment for Python and all numerical
+provide patient-level independence. The reported results there-        and deep-learning dependencies, together with the relevant
+fore do not establish generalization across patients, acquisition      hardware and processor metadata.
+devices, institutions, or clinical populations. Furthermore, the          This study evaluates a signal-forecasting procedure and
+forecasting target is the next standardized signal amplitude,          does not produce a diagnosis, risk estimate, or patient-specific
+with diagnostic class labels excluded from model input and             recommendation. Because the target is a single standardized
+amplitude and the ECG5000 class labels are neither used                            [9] S. Falkner, A. Klein, and F. Hutter, “BOHB: Robust and efficient
+as inputs nor predicted as outputs, the reported errors have                           hyperparameter optimization at scale,” in Proceedings of the 35th
+                                                                                       International Conference on Machine Learning, ser. Proceedings of
+no direct interpretation in terms of sensitivity, specificity,                         Machine Learning Research, vol. 80, 2018, pp. 1437–1446. [Online].
+calibration, clinical utility, or operational safety. Accordingly,                     Available: https://proceedings.mlr.press/v80/falkner18a.html
+the method should be regarded strictly as a methodological                        [10] B. Zoph and Q. V. Le, “Neural architecture search with reinforcement
+                                                                                       learning,” in Proceedings of the 5th International Conference
+signal-modeling study unless it is prospectively evaluated                             on Learning Representations, 2017. [Online]. Available: https:
+against clinically defined endpoints, external patient cohorts,                        //arxiv.org/abs/1611.01578
+and an appropriate governance and expert-review framework.                        [11] F. Karim, S. Majumdar, H. Darabi, and S. Harford, “LSTM fully
+                                                                                       convolutional networks for time series classification,” IEEE Access, vol. 6,
+                                                                                       pp. 1662–1669, 2018.
+                                                                                  [12] H. I. Fawaz, G. Forestier, J. Weber, L. Idoumghar, and P.-A. Muller,
+                          VII. C ONCLUSION                                             “Deep learning for time series classification: A review,” Data Mining and
+                                                                                       Knowledge Discovery, vol. 33, no. 4, pp. 917–963, 2019.
+   We formulated LSTM configuration as a finite Bellman                           [13] H. Hewamalage, C. Bergmeir, and K. Bandara, “Recurrent neural
+search and audited checkpoint inheritance under leakage-                               networks for time series forecasting: Current status and future directions,”
+                                                                                       International Journal of Forecasting, vol. 37, no. 1, pp. 388–427, 2021.
+controlled, multi-seed evaluation. After common-protocol                          [14] B. Lim and S. Zohren, “Time-series forecasting with deep learning: A
+retraining, gated Q-learning achieves test MSE 0.02355 ±                               survey,” Philosophical Transactions of the Royal Society A, vol. 379, no.
+0.00162, whereas Q-learning without reuse achieves 0.02288±                            2194, p. 20200209, 2021.
+                                                                                  [15] H. Zhou, S. Zhang, J. Peng, S. Zhang, J. Li, H. Xiong, and W. Zhang,
+0.00092 and uses fewer mean gradient updates. Random                                   “Informer: Beyond efficient transformer for long sequence time-series
+control, SGD-search, and direct-reuse variants occupy the same                         forecasting,” in Proceedings of the AAAI Conference on Artificial
+narrow performance range. The experiment therefore does                                Intelligence, vol. 35, no. 12, 2021, pp. 11 106–11 115.
+                                                                                  [16] Y. Nie, N. H. Nguyen, P. Sinthong, and J. Kalagnanam, “A time series is
+not support a statistically resolved advantage for Q-learning                          worth 64 words: Long-term forecasting with transformers,” in Proceedings
+or inheritance within the tested budget. This negative result                          of the 11th International Conference on Learning Representations, 2023.
+is informative: the dramatic gain in the original notebook                             [Online]. Available: https://openreview.net/forum?id=Jbdc0vTOcol
+                                                                                  [17] H. Wu, T. Hu, Y. Liu, H. Zhou, J. Wang, and M. Long,
+was not attributable to RL because optimizer, reuse, and                               “TimesNet: Temporal 2d-variation modeling for general time series
+checkpoint age changed jointly. The revised evidence supports                          analysis,” in Proceedings of the 11th International Conference
+the reproducibility of the forecasting pipeline, but broader                           on Learning Representations, 2023. [Online]. Available: https:
+                                                                                       //openreview.net/forum?id=ju_Uqw384Oq
+claims require more paired seeds, budget-matched search,                          [18] A. Zeng, M. Chen, L. Zhang, and Q. Xu, “Are transformers effective
+modern baselines on the same endpoint, and external multi-                             for time series forecasting?” in Proceedings of the AAAI Conference on
+patient ECG data.                                                                      Artificial Intelligence, vol. 37, no. 9, 2023, pp. 11 121–11 128.
+                                                                                  [19] D. Luo and X. Wang, “ModernTCN: A modern pure convolution
+                                                                                       structure for general time series analysis,” in Proceedings of the 12th
+                              R EFERENCES                                              International Conference on Learning Representations, 2024. [Online].
+                                                                                       Available: https://openreview.net/forum?id=vpJMJerXHU
+                                                                                  [20] N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever, and
+ [1] A. L. Goldberger, L. A. N. Amaral, L. Glass, J. M. Hausdorff, P. C.               R. Salakhutdinov, “Dropout: A simple way to prevent neural
+     Ivanov, R. G. Mark, J. E. Mietus, G. B. Moody, C.-K. Peng, and H. E.              networks from overfitting,” Journal of Machine Learning Research,
+     Stanley, “PhysioBank, PhysioToolkit, and PhysioNet: Components of a               vol. 15, no. 56, pp. 1929–1958, 2014. [Online]. Available:
+     new research resource for complex physiologic signals,” Circulation, vol.         https://jmlr.org/papers/v15/srivastava14a.html
+     101, no. 23, pp. e215–e220, 2000.                                            [21] R. Bellman, “A markovian decision process,” Journal of Mathematics
+ [2] H. A. Dau, A. Bagnall, K. Kamgar, C.-C. M. Yeh, Y. Zhu, S. Gharghabi,             and Mechanics, vol. 6, no. 5, pp. 679–684, 1957.
+     C. A. Ratanamahatana, and E. Keogh, “The UCR time series archive,”           [22] C. J. C. H. Watkins and P. Dayan, “Q-learning,” Machine Learning,
+     IEEE/CAA Journal of Automatica Sinica, vol. 6, no. 6, pp. 1293–1305,              vol. 8, no. 3–4, pp. 279–292, 1992.
+     2019.                                                                        [23] H. Pham, M. Guan, B. Zoph, Q. Le, and J. Dean, “Efficient neural
+ [3] S. Hochreiter and J. Schmidhuber, “Long short-term memory,” Neural                architecture search via parameter sharing,” in Proceedings of the 35th
+     Computation, vol. 9, no. 8, pp. 1735–1780, 1997.                                  International Conference on Machine Learning, ser. Proceedings of
+ [4] K. Greff, R. K. Srivastava, J. Koutník, B. R. Steunebrink, and J. Schmid-         Machine Learning Research, vol. 80, 2018, pp. 4095–4104. [Online].
+     huber, “LSTM: A search space odyssey,” IEEE Transactions on Neural                Available: https://proceedings.mlr.press/v80/pham18a.html
+     Networks and Learning Systems, vol. 28, no. 10, pp. 2222–2232, 2017.         [24] H. Cai, T. Chen, W. Zhang, Y. Yu, and J. Wang, “Efficient architecture
+ [5] J. Bergstra and Y. Bengio, “Random search for hyper-parameter                     search by network transformation,” in Proceedings of the AAAI Confer-
+     optimization,” Journal of Machine Learning Research, vol. 13, no. 10,             ence on Artificial Intelligence, vol. 32, no. 1, 2018, pp. 2787–2794.
+     pp. 281–305, 2012. [Online]. Available: https://jmlr.org/papers/v13/         [25] D. P. Kingma and J. Ba, “Adam: A method for stochastic
+     bergstra12a.html                                                                  optimization,” in Proceedings of the 3rd International Conference
+ [6] J. Snoek, H. Larochelle, and R. P. Adams, “Practical bayesian                     on Learning Representations, 2015. [Online]. Available: https:
+     optimization of machine learning algorithms,” in Advances in                      //arxiv.org/abs/1412.6980
+     Neural Information Processing Systems, vol. 25, 2012, pp. 2951–              [26] TSML Archive Maintainers, “ECG5000,” 2024.
+     2959. [Online]. Available: https://proceedings.neurips.cc/paper/2012/
+     hash/05311655a15b75fab86956663e1819cd-Abstract.html
+ [7] K. Jamieson and A. Talwalkar, “Non-stochastic best arm identification
+     and hyperparameter optimization,” in Proceedings of the 19th
+     International Conference on Artificial Intelligence and Statistics, ser.
+     Proceedings of Machine Learning Research, vol. 51, 2016, pp. 240–248.
+     [Online]. Available: https://proceedings.mlr.press/v51/jamieson16.html
+ [8] L. Li, K. Jamieson, G. DeSalvo, A. Rostamizadeh, and A. Talwalkar,
+     “Hyperband: A novel bandit-based approach to hyperparameter
+     optimization,” Journal of Machine Learning Research, vol. 18, no. 185, pp.
+     1–52, 2018. [Online]. Available: https://jmlr.org/papers/v18/16-558.html
+

@@ -1,0 +1,422 @@
+﻿\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{balance}
+\usepackage{cite}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+
+\title{GA-CubeFormer: A Dual-mmWave Radar Network with a Fixed Metadata-Derived Cross-Attention Bias for Drone Detection and 3D Localization}
+
+\author{\IEEEauthorblockN{Anonymous Submission}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+GA-CubeFormer is a dual-stream architecture for sample-level drone detection and three-dimensional position regression from paired synthetic horizontal and vertical millimeter-wave radar cubes. Independent 3-D convolutional encoders produce compact token sequences, which exchange information through bidirectional cross-attention augmented by a fixed metadata-derived bias; shared post-fusion features then feed binary-presence and Cartesian-position heads. A supplied 300-sample test summary reports 50.33\% accuracy, 50.24\% precision, 70.00\% recall, and 58.50\% F1, including 104 false positives among 150 drone-absent samples. A separate CNN summary reports 53.33\% accuracy, 56.94\% precision, 27.33\% recall, and 36.94\% F1. Neither summary is linked to a frozen checkpoint, raw predictions, a split manifest, or a recorded threshold, and no localization errors are available. We therefore treat these numbers as provisional operating-point descriptions rather than reproducible evidence of superiority. The paper's contribution is an implementation-faithful specification and an explicit evidence audit; it does not claim that the fixed bias improves detection, localization, or transfer to physical radar.
+\end{abstract}
+
+\begin{IEEEkeywords}
+mmWave radar, drone detection, 3D localization, cross-attention, synthetic data, explainability.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Drone surveillance is an estimation problem with asymmetric operational consequences: a missed detection can leave an intrusion unobserved, whereas persistent false alarms can make an alerting system unusable. A credible radar detector must therefore be evaluated beyond a single classification score, including its decision threshold, false-alarm burden, localization error in physical units, uncertainty under scene variation, and transfer beyond the conditions represented during training. These requirements are particularly stringent for mmWave radar, whose returns depend on propagation, aspect, clutter, multipath, target RCS, and finite range--Doppler--angle resolution. Recent surveys and measured-data studies likewise emphasize the difficulty of separating small unmanned aircraft from birds and other confounders \cite{seidaliyeva2024droneReview,kang2024uasBird}.
+
+We study GA-CubeFormer, which ingests paired horizontal (RAD) and vertical (RED) synthetic mmWave radar cubes and predicts, for each sample, both drone presence and a three-coordinate position. Two independently parameterized 3-D convolutional encoders are coupled by bidirectional cross-attention, extending scaled dot-product attention to queries and keys drawn from separate radar views \cite{vaswani2017attention}. A fixed metadata-derived term modifies the attention logits; it is a deterministic prior, not a learned physical model. This distinction is important when comparing with CubeDN's spatial detection formulation: the present implementation emits a sample-level class score and a regressed position, so the two systems have different outputs and do not admit a direct numerical leaderboard comparison \cite{fang2025cubedn}. Figure~\ref{fig:task-overview} formalizes the sample-level input--output contract.
+
+The supplied corpus contains 1,500 scene instances, each yielding a drone-present and a drone-absent realization, for 3,000 paired synthetic samples. Scene-level partitioning produces 2,100 training, 600 validation, and 300 test samples; the corpus is not a collection of calibrated physical-radar measurements. The supplied operating-point summaries suggest a sensitivity--false-alarm trade-off, but their split identity, threshold, checkpoint, and raw predictions are unavailable. Accordingly, they cannot establish model superiority or operational alarm reliability.
+
+This paper makes three deliberately bounded contributions: an implementation-specific description of the two-stream network and its deterministic metadata-derived attention prior; a code-aligned account of synthetic scene generation, optimization, and evaluation; and an evidence audit that separates reported summaries from results that can be reproduced from archived artifacts. Causal attribution of the bias, fusion mechanism, or second radar view remains an empirical question requiring controlled ablations, multiple seeds, and validation against calibrated measurements.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{Architec.png}
+\caption{Implementation-aligned overview of GA-CubeFormer. The diagram summarizes the paired radar inputs, independent 3-D encoders, bidirectional cross-attention, residual fusion, and the presence and XYZ-regression heads. It is an architectural schematic, not a calibrated hardware measurement.}
+\label{fig:task-overview}
+\end{figure*}
+
+\section{Related Work}
+\subsection{Radar-Based Drone Sensing}
+Drone-radar studies span micro-Doppler classification, passive detection, and joint localization. Zhang \emph{et al.}'s mmHawkeye uses a commercial mmWave radar for passive UAV detection \cite{he2023mmhawkeye}. Chen \emph{et al.} combine micro-Doppler, cadence-velocity, and cepstral representations for UAV classification, whereas Kang \emph{et al.} examine 60-GHz signatures to distinguish small aircraft from bird-like targets \cite{chen2024microDoppler,kang2024uasBird}. A radar--visual fusion study evaluates a fuse-before-track strategy for low-altitude, non-cooperative sense and avoid using flight-test data \cite{vitiello2024radarVisual}. These measured-data studies address identity, confounder discrimination, or obstacle avoidance rather than our sample-level synthetic presence-and-position task. The survey by Seidaliyeva \emph{et al.} documents the modality-specific trade-offs and confounders that make a single benchmark score an incomplete description of drone surveillance \cite{seidaliyeva2024droneReview}.
+
+CubeDN is the closest application-level reference: it uses dual mmWave radar cubes for three-dimensional drone detection \cite{fang2025cubedn}. Its spatial detection output is not equivalent to the binary score and XYZ regression used here. Accordingly, neither study is treated as a direct baseline for the other. Our within-project comparison uses the supplied CNN-baseline summary; its run manifest is unavailable, so we do not treat it as an independently reproduced benchmark or make a cross-paper leaderboard claim.
+
+\subsection{Radar Representations and Detection}
+Automotive radar literature offers useful methodological context, although its road-user labels, sensor configurations, and benchmarks differ materially from drone surveillance. Recent surveys organize the field around radar representations, detection, tracking, and sensor fusion \cite{fan2024radarSurvey,wu2026radarReview}. Tensor-based systems include Enhanced K-Radar's density reduction, RTNH+'s CFAR-guided preprocessing and vertical encoding, and MVFAN's multi-view feature learning \cite{paek2023enhancedKradar,kong2023rtnh,yan2023mvfan}. Point-oriented approaches instead model spatial distributions and sparse returns; examples include SMURF, LXL, and RadarPillars \cite{liu2024smurf,xiong2024lxl,musiat2024radarPillars}. These designs motivate explicit reporting of the physical meaning of every tensor axis: Doppler encodes radial velocity, not height.
+
+Representation choice also governs what information survives preprocessing. Echoes Beyond Points retains raw radar spectra for multimodal fusion, whereas RadarOcc operates directly on four-dimensional radar tensors for occupancy prediction \cite{liu2023echoFusion,ding2024radarOcc}. The Dual Radar dataset and WaterScenes extend the available settings to paired radar views and maritime perception, respectively; neither is a drone dataset, but both illustrate the importance of documenting sensor arrangement and environmental coverage \cite{zhang2023dualRadar,yao2024waterscenes}. RadarGNN studies transformation-invariant point representations, and TransLoc4D applies sparse convolution and transformer layers to radar place recognition \cite{fent2023radargnn,peng2024transloc4d}. RadSimReal addresses the simulation-to-measurement gap in automotive radar \cite{bialer2024radsimreal}. This evidence is directly relevant to interpreting our synthetic-only evaluation: simulated performance alone does not establish transfer to physical sensors.
+
+\subsection{Fusion, Temporal Context, and Robustness}
+Recent fusion work makes clear that multimodal combination is not a single architectural operation. Lidar--radar fusion has been evaluated under varying weather conditions, while camera--radar methods study bird's-eye-view alignment and cross-view feature exchange \cite{chae2024weatherFusion,lin2024rcbevdet,zhong2025cvfusion,yang2025zfusion}. Cooperative-perception work extends this question across vehicles and infrastructure; V2X-R and V2X-Radar provide complementary examples of cooperative fusion and multimodal data \cite{huang2025v2xr,yang2025v2xRadar}. Such studies reinforce the need to distinguish sensor fusion from the narrower cross-attention operation in GA-CubeFormer: our model has two simulated radar views, no camera or lidar input, and no cooperative communication channel.
+
+Temporal evidence is equally important but absent from our sample-wise model. Hidden Gems uses cross-modal supervision for 4D radar scene flow; RaTrack studies moving-object detection and tracking; DoppDrive aggregates radar returns over time using Doppler cues \cite{ding2023hiddenGems,pan2024ratrack,haitman2025doppDrive}. These works motivate trajectory-level tests but do not imply that our frame-independent predictions constitute tracking. BoostRad, which sharpens radar reflections before detection, further illustrates that preprocessing can be an independently consequential component and should be controlled in an ablation \cite{haitman2024boostrad}.
+
+Table~\ref{tab:related} summarizes task-level distinctions, not relative performance. Differences in targets, supervision, sensor hardware, and evaluation protocols make numerical ranking across these studies invalid.
+
+\begin{table}[t]
+\centering
+\caption{Qualitative task and output comparison. No cross-paper performance ranking is implied.}
+\label{tab:related}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}lXX@{}}
+\toprule
+Study & Input or setting & Output relevant to this work \\
+\midrule
+CubeDN~\cite{fang2025cubedn} & Dual-mmWave radar cubes & 3D drone detection \\
+RODNet~\cite{wang2020rodnet} & Range--azimuth radar heatmaps & Object-confidence maps \\
+RADDet~\cite{zhang2021raddet} & Range--azimuth--Doppler radar & Tensor/Cartesian boxes \\
+mDrone~\cite{zhao2021mdrone} & Single-chip radar, drone motion & 3D drone motion capture \\
+GA-CubeFormer & Synthetic RAD/RED cubes & Binary presence and XYZ regression \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Dual-Radar Signal Representation and Geometric Formulation}
+\subsection{Radar Cubes and Preprocessing}
+Let $X_H$ and $X_V$ denote the horizontal RAD and vertical RED cubes, respectively. Each supplied cube has dimensions $64\times64\times16$. The feature metadata identifies the ordered axes as range, radial velocity (Doppler), and direction cosine. The implementation averages adjacent pairs along the first axis and groups of four along the second, retaining the third axis, to obtain $32\times16\times16$ arrays. It then applies stream-specific training-set mean and standard-deviation normalization and clips normalized values to $[-8,8]$.
+
+Normalization statistics are estimated from the first $\min(300,N_{\rm train})$ entries returned by the training-file listing, rather than from all 2,100 training files. The resulting encoder inputs are $32\times16\times16\times1$ per radar. This is training-only normalization but may not represent the full training distribution; reproducing or changing this choice requires documenting file ordering and retraining. The paper uses $H$ and $V$ to denote the radar streams and reserves $\nu$ for radial velocity to avoid confusing velocity with the vertical stream.
+
+The tensor axes have distinct physical meanings. A range coordinate indexes propagation distance, a radial-velocity coordinate indexes motion along the line of sight, and a direction-cosine coordinate indexes an angular measurement of the relevant array. The third tensor dimension must therefore not be read as height solely because the radar is described as vertically oriented. Likewise, the two radar arrays share tensor sizes but need not encode identical physical rays. The implementation uses the supplied feature axes to form a shared token-coordinate grid; it does not estimate a full point cloud or explicitly transform every horizontal-view ray into a vertical-view ray.
+
+\subsection{Coordinates and Assumptions}
+For a token with index $i$, write its reduced physical-coordinate descriptor as
+\begin{equation}
+  \mathbf{g}_i=(r_i,\nu_i,u_i),
+\end{equation}
+where $r_i$ is range in meters, $\nu_i$ is radial velocity in meters per second, and $u_i$ is the direction-cosine coordinate. These coordinates are obtained by averaging the metadata axes over the same groups used to define the token grid. The feature grid contains $8$ range groups, $4$ velocity groups, and $4$ direction-cosine groups, giving $T=8\cdot4\cdot4=128$ tokens per stream.
+
+The regressor target is the three-component position stored as \texttt{groundTruth.position\_m} in the simulator's global XYZ frame. The training script scales coordinates by $25$ for regression. It does not apply an additional radar-to-world transform in the prediction function. Consequently, the physical meaning of each global axis, radar-origin convention, and any extrinsic calibration must be documented from the data-generation configuration before interpreting axis-wise localization errors. No spherical-to-Cartesian transformation is performed by the learned model.
+
+\section{Proposed GA-CubeFormer Architecture}
+\subsection{Separate 3D Encoders}
+The horizontal and vertical streams are encoded by separate, independently parameterized 3-D CNNs. Each encoder applies a $3\times3\times3$ convolution with 8 output channels and stride 2, a ReLU, a second stride-2 convolution with 16 channels and ReLU, and a final stride-1 $3\times3\times3$ convolution with 16 channels and ReLU. With same padding, each $32\times16\times16\times1$ input becomes an $8\times4\times4\times16$ tensor. Flattening the spatial axes yields $H,V\in\mathbb{R}^{F\times T}$ with channel width $F=16$ and token count $T=128$.
+
+Table~\ref{tab:encoder} lists the per-stream stages. Assuming standard convolutional biases, each encoder has 10,624 trainable scalar parameters: $3^3(1)(8)+8$ in the first convolution, $3^3(8)(16)+16$ in the second, and $3^3(16)(16)+16$ in the third. The two streams therefore contain 21,248 convolutional parameters. The implementation defines no shared encoder weights, positional embedding table, or normalization layer in these CNN stacks.
+
+\begin{table}[t]
+\centering
+\caption{Per-stream encoder shapes. Spatial axes follow range, velocity, and direction cosine.}
+\label{tab:encoder}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Stage & Kernel & Stride & Output shape \\
+\midrule
+Input & -- & -- & $32\times16\times16\times1$ \\
+Conv3D + ReLU & $3^3$, 8 ch. & 2 & $16\times8\times8\times8$ \\
+Conv3D + ReLU & $3^3$, 16 ch. & 2 & $8\times4\times4\times16$ \\
+Conv3D + ReLU & $3^3$, 16 ch. & 1 & $8\times4\times4\times16$ \\
+Flatten & -- & -- & $128\times16$ tokens \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  block/.style={draw,rounded corners,align=center,font=\small,text width=2.0cm,minimum height=0.9cm},
+  attention/.style={draw,rounded corners,align=center,font=\small,text width=2.7cm,minimum height=1.7cm},
+  fusion/.style={draw,rounded corners,align=center,font=\small,text width=2.2cm,minimum height=1.0cm},
+  flow/.style={-{Latex},thick}
+]
+\node[block] (rad) at (0,1.1) {RAD cube\\reduce, normalize\\$32\times16\times16$};
+\node[block] (red) at (0,-1.1) {RED cube\\reduce, normalize\\$32\times16\times16$};
+\node[block] (encH) at (2.5,1.1) {Independent 3D CNN\\$8\times4\times4\times16$};
+\node[block] (encV) at (2.5,-1.1) {Independent 3D CNN\\$8\times4\times4\times16$};
+\node[block] (tokH) at (5,1.1) {$T=128$ tokens\\$F=16$};
+\node[block] (tokV) at (5,-1.1) {$T=128$ tokens\\$F=16$};
+\node[attention] (attn) at (7.5,0) {Four-head bidirectional\\cross-attention\\fixed $B$ and $B^{\mathsf T}$};
+\node[block] (poolH) at (10.1,1.1) {Residual addition\\mean over tokens};
+\node[block] (poolV) at (10.1,-1.1) {Residual addition\\mean over tokens};
+\node[fusion] (fuse) at (12.6,0) {Concatenate\\affine map + $\tanh$};
+\node[fusion] (heads) at (15.4,0) {Sigmoid: presence\\Linear: XYZ position};
+\draw[flow] (rad) -- (encH);
+\draw[flow] (red) -- (encV);
+\draw[flow] (encH) -- (tokH);
+\draw[flow] (encV) -- (tokV);
+\draw[flow] (tokH.east) -- (6.05,1.1) -- (6.05,0.4) -- (6.15,0.4);
+\draw[flow] (tokV.east) -- (6.05,-1.1) -- (6.05,-0.4) -- (6.15,-0.4);
+\draw[flow] (8.85,0.4) -- (9.0,0.4) -- (9.0,1.1) -- (poolH.west);
+\draw[flow] (8.85,-0.4) -- (9.0,-0.4) -- (9.0,-1.1) -- (poolV.west);
+\draw[flow] (poolH.east) -- (11.3,1.1) -- (11.3,0.4) -- (11.5,0.4);
+\draw[flow] (poolV.east) -- (11.3,-1.1) -- (11.3,-0.4) -- (11.5,-0.4);
+\draw[flow] (fuse.east) -- (heads.west);
+\end{tikzpicture}%
+}
+\caption{Implementation-aligned GA-CubeFormer data flow. Each stream has its own encoder and residual mean pooling; the fixed metadata-derived bias is applied in both cross-attention directions. The bias is not a calibrated sensor-frame transform or a learned geometry term.}
+\label{fig:architecture}
+\end{figure*}
+
+Figure~\ref{fig:architecture} summarizes the 128-token, four-head implementation encoded in the supplied training script. The implementation contains no learned geometry-strength parameter, max-pooling path, positional embedding, or physics-consistency loss; these absences are part of the model definition, not assumptions introduced by the analysis.
+
+\subsection{Bidirectional Geometry-Biased Cross-Attention}
+For each stream, the model learns separate query, key, and value projections. Horizontal queries attend to vertical keys and values, and vertical queries attend to horizontal keys and values. The full-width projections are
+\begin{align}
+ Q_H&=W_{QH}H,&K_H&=W_{KH}H,&V_H&=W_{VH}H,\\
+ Q_V&=W_{QV}V,&K_V&=W_{KV}V,&V_V&=W_{VV}V,
+\end{align}
+where each projection matrix is $F\times F$. The $F$ channels are partitioned into $h=4$ heads, each with $d_h=4$ channels, and no positional embedding is added after CNN tokenization. Here $V_H,V_V$ denote value matrices, whereas $H,V$ denote stream features.
+
+\begin{align}
+ A_H^{(h)} & = \operatorname{softmax}_{\mathrm{key}}\!\left(
+ \frac{(Q_H^{(h)})^{\mathsf T}K_V^{(h)}}{\sqrt{d_h}}+B\right),\\
+ A_V^{(h)} & = \operatorname{softmax}_{\mathrm{key}}\!\left(
+ \frac{(Q_V^{(h)})^{\mathsf T}K_H^{(h)}}{\sqrt{d_h}}+B^{\mathsf T}\right),\\
+ O_H^{(h)} & = V_V^{(h)}(A_H^{(h)})^{\mathsf T},\qquad
+ O_V^{(h)} = V_H^{(h)}(A_V^{(h)})^{\mathsf T}.
+\end{align}
+Here $Q,K,V\in\mathbb{R}^{d_h\times T}$ for one head, the attention matrices are $T\times T$, and softmax is taken across keys for each query. The reverse direction is included so that each sensor stream receives contextual information from the other. This is a bidirectional fusion operation, not temporal attention: each input is a sample, and the model does not associate detections across frames.
+
+The code constructs a fixed additive bias using pairwise differences in token range, radial velocity, and direction cosine:
+\begin{align}
+ b_{ij}=\max\!\bigg(&-20,\
+ -\frac{(r_i-r_j)^2}{2(2s_r)^2}
+ -\frac{(\nu_i-\nu_j)^2}{2(2s_\nu)^2}\\[-1mm]
+ &-2\max(0,u_i^2+u_j^2-1)\bigg),\qquad B=[b_{ij}],
+ \label{eq:geometry-bias}
+\end{align}
+where $s_r=\max(\operatorname{mean}(\Delta r),0.01)$ and $s_\nu=\max(\operatorname{mean}(|\Delta\nu|),0.01)$, using the token coordinate axes. The bias is clipped below at $-20$ and added to attention logits. The query/key/value projections are learned, but $B$ is computed from metadata and is not learned. Its terms are implementation-defined geometric heuristics; this experiment does not establish that they constitute a calibrated physical compatibility model.
+
+The first two terms reduce logits for token pairs separated in range or radial velocity relative to the corresponding token-bin scales. The final term penalizes direction-cosine pairs when $u_i^2+u_j^2>1$. This describes the code's algebra, not a proof that the heuristic is physically correct for two distinct sensor frames. The script applies the same metadata-derived range, radial-velocity, and direction-cosine descriptors to both views and uses $B$ and $B^{\mathsf T}$ for the two directions. It does not transform descriptors between explicitly calibrated sensor frames. Therefore, the cross-view physical comparability assumed by this prior is unvalidated; “geometry-aware” here describes the heuristic's inputs, not an established physical model. Since the bias is fixed and added before softmax, it introduces no separate geometric loss. Zero-bias and term-wise ablations are required to determine whether it helps.
+
+\begin{algorithm}[t]
+\caption{GA-CubeFormer inference for one sample}
+\label{alg:forward}
+\begin{algorithmic}[1]
+\Require RAD/RED cubes $X_H,X_V$; training means and scales; fixed bias $B$; trained parameters $\Theta$
+\Ensure Drone probability $p$ and position estimate $\hat{\mathbf{x}}$
+\State Reduce each $64\times64\times16$ cube to $32\times16\times16$ by averaging adjacent range and Doppler bins
+\State Normalize each stream with its training-only statistics; clip values to $[-8,8]$
+\State $F_H\gets\operatorname{CNN}_H(X_H)$; $F_V\gets\operatorname{CNN}_V(X_V)$
+\State Reshape each feature map to $T=128$ tokens of width $F=16$
+\For{each attention head $j\in\{1,\ldots,4\}$, with $d_h=4$}
+  \State $A_H^{(j)}\gets\operatorname{softmax}_{\rm key}(Q_H^{(j)\mathsf T}K_V^{(j)}/\sqrt{d_h}+B)$
+  \State $A_V^{(j)}\gets\operatorname{softmax}_{\rm key}(Q_V^{(j)\mathsf T}K_H^{(j)}/\sqrt{d_h}+B^{\mathsf T})$
+  \State $O_H^{(j)}\gets V_V^{(j)}A_H^{(j)\mathsf T}$; $O_V^{(j)}\gets V_H^{(j)}A_V^{(j)\mathsf T}$
+\EndFor
+\State $z\gets[\operatorname{mean}_T(O_H+H);\operatorname{mean}_T(O_V+V)]$
+\State $q\gets\tanh(W_o z+b_o)$
+\State $p\gets\operatorname{sigmoid}(W_{\rm cls}q+b_{\rm cls})$
+\State $\hat{\mathbf{x}}\gets25(W_{\rm xyz}q+b_{\rm xyz})$
+\State \Return $p,\hat{\mathbf{x}}$
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm~\ref{alg:forward} states the sample-wise computation represented by the supplied training code. Attention is exchanged between radar views within a sample; no temporal state, frame-to-frame association, or learned geometry-strength parameter is present.
+
+\begin{algorithm}[t]
+\caption{Training, validation threshold selection, and test scoring}
+\label{alg:training}
+\begin{algorithmic}[1]
+\Require Scene-grouped splits; threshold grid $\mathcal{T}$; $\lambda_{\rm loc}=4$; Adam learning rate $3\times10^{-4}$; seed 20261013
+\Ensure Validation-selected checkpoint $\Theta^*$, threshold $\tau^*$, and test predictions
+\State Estimate stream-wise normalization statistics from the first $\min(300,N_{\rm train})$ training files
+\State Initialize encoders, attention projections, and prediction heads; set minibatch size to 16 and $L_{\rm best}\gets\infty$
+\For{$e=1$ to $E_{\max}=35$}
+  \State Shuffle the training samples and partition them into batches of 16
+  \For{each training batch $\mathcal{B}$}
+    \State Compute $(p_n,\hat{\mathbf{x}}_n)$ for all $n\in\mathcal{B}$ using Algorithm~\ref{alg:forward}
+    \State $L_{\rm det}\gets-\operatorname{mean}_{n\in\mathcal{B}}[y_n\log p_n+(1-y_n)\log(1-p_n)]$
+    \State $L_{\rm loc}\gets\dfrac{\sum_{n\in\mathcal{B}}y_n\|\hat{\mathbf{x}}_n/25-\mathbf{x}_n/25\|_2^2}{\sum_{n\in\mathcal{B}}y_n+10^{-6}}$
+    \State Update all learnable parameters with Adam on $L_{\rm det}+\lambda_{\rm loc}L_{\rm loc}$; clip gradient norm at 5
+  \EndFor
+  \State Evaluate validation loss; save checkpoint if it improves $L_{\rm best}$
+  \State Stop after 10 consecutive epochs without validation-loss improvement
+\EndFor
+\State Select $\tau^*\gets\arg\max_{\tau\in\mathcal{T}}\tfrac12(\operatorname{TPR}_{\rm val}(\tau)+\operatorname{TNR}_{\rm val}(\tau))$ on the best checkpoint
+\State Evaluate the test split once with frozen $(\Theta^*,\tau^*)$; compute confusion counts and physical-coordinate errors
+\State \Return $\Theta^*,\tau^*$ and test predictions
+\end{algorithmic}
+\end{algorithm}
+
+The two algorithms formalize the stated implementation; they do not introduce additional losses or training components. In particular, localization supervision is masked to positive samples, and the threshold is selected on validation data before the test split is scored.
+
+\subsection{Residual Fusion and Prediction Heads}
+The multi-head outputs are concatenated within each stream. A residual addition with the corresponding encoder tokens is followed by mean pooling across tokens. The two pooled $F$-dimensional vectors are concatenated and transformed by a learned affine map and $\tanh$ activation to form $\mathbf{z}\in\mathbb{R}^{F}$. A sigmoid head returns drone-presence probability $p$, and a linear head returns a three-vector $\hat{\mathbf{p}}$ scaled by 25. These are sample-level outputs; the architecture does not produce voxel-wise confidence maps, bounding boxes, velocity predictions, or track identities.
+
+Writing the per-stream token means as $\bar{H}$ and $\bar{V}$, the implemented shared representation and output heads are
+\begin{align}
+ \mathbf{z}&=\tanh\!\left(W_o\begin{bmatrix}\bar{H}\\\bar{V}\end{bmatrix}+\mathbf{b}_o\right),\\
+ p&=\sigma(\mathbf{w}_{\mathrm{cls}}^{\mathsf T}\mathbf{z}+b_{\mathrm{cls}}),\\
+ \hat{\mathbf{p}}&=25\left(W_{\mathrm{xyz}}\mathbf{z}+\mathbf{b}_{\mathrm{xyz}}\right).
+\end{align}
+Here $W_o\in\mathbb{R}^{16\times32}$, $W_{\mathrm{xyz}}\in\mathbb{R}^{3\times16}$, and $\mathbf{w}_{\mathrm{cls}}\in\mathbb{R}^{16}$. The sigmoid is used only for binary detection; the position head is linear and is not constrained to a bounded spatial region.
+
+The classifier and regressor share the $\tanh$ representation. Gradients from both loss terms can therefore update the encoders and cross-attention parameters for positive examples, while negative examples contribute only to detection loss. At inference, the regression head emits a position for every sample regardless of the binary decision. Position error should consequently be summarized for all target-present samples and separately for positive detections accepted at the selected threshold. The script calculates these summaries, but their numerical values are absent from the supplied result record.
+
+The architecture has $2(10{,}624)=21{,}248$ convolution parameters, $6(16\times16)=1{,}536$ bias-free Q/K/V projection weights, and $596$ output-head parameters: $16\times32+16$ for the fusion affine map, $16+1$ for classification, and $3\times16+3$ for regression. The total is 23,380 learned scalar parameters. This count matches the script's convolution biases and bias-free Q/K/V matrices; it excludes fixed coordinate metadata and the nonlearnable bias matrix. It is an architecture-derived count, not a measurement of memory or inference cost.
+
+\section{Mathematical Analysis and Training Objective}
+\subsection{Joint Objective}
+For a minibatch of $N$ samples, let $y_n\in\{0,1\}$ indicate drone absence or presence, $p_n\in(0,1)$ be the predicted probability, and $\mathbf{p}_n$ be the simulator position target. Define the binary cross-entropy term
+\begin{equation}
+ \mathcal{L}_{\mathrm{det}}=-\frac{1}{N}\sum_{n=1}^{N}
+ \left[y_n\log p_n+(1-y_n)\log(1-p_n)\right].
+\end{equation}
+The position loss is evaluated only for positive examples and uses coordinates normalized by 25:
+\begin{equation}
+ \mathcal{L}_{\mathrm{loc}}=
+ \frac{\displaystyle\sum_{n=1}^{N}y_n
+ \left\|\frac{\hat{\mathbf{p}}_n}{25}-
+ \frac{\mathbf{p}_n}{25}\right\|_2^2}
+ {\displaystyle\sum_{n=1}^{N}y_n+10^{-6}}.
+ \label{eq:loc-loss}
+\end{equation}
+The optimized minibatch objective is
+\begin{equation}
+ \mathcal{L}=\mathcal{L}_{\mathrm{det}}+4\mathcal{L}_{\mathrm{loc}}.
+ \label{eq:joint-loss}
+\end{equation}
+The squared norm in (2) sums the three coordinate errors; it is not divided by three. The loss includes no explicit geometry-consistency, calibration, or regularization term. The geometry bias in (1) affects attention logits only. When a batch contains no positive examples, the denominator guard prevents division by zero and the localization numerator is zero.
+
+Both prediction and target are divided by 25 inside the localization objective, so the squared coordinate residual is scaled by $1/25^2$ before multiplication by the task weight 4. This factor is part of the implemented optimization and should be preserved when reproducing the run. It should not be interpreted as the metric in meters: reported position errors must be calculated after converting outputs back to the original coordinate scale.
+
+\subsection{Attention Complexity}
+Let $T$ be the tokens per stream, $F$ the embedding width, $h$ the number of heads, and $M$ the minibatch size. Across both attention directions, the six query/key/value projections cost $O(6MTF^2)$. The two directions each perform a query--key product and a value aggregation, for $O(4MT^2F)$ total. Thus, excluding the 3D CNNs and prediction head, the attention module has arithmetic complexity
+\begin{equation}
+ O\!\left(M(6TF^2+4T^2F)\right),
+\end{equation}
+and attention-map storage scales as $O(hT^2)$ per direction if maps are retained. For this implementation, $T=128$, $F=16$, and $h=4$. The code computes attention matrices during the forward pass but does not return or save them for visualization. Complexity alone does not establish runtime suitability; no latency or hardware-throughput results are available.
+
+The convolutional encoders have additional compute that depends on each layer's input/output volume and channel count. A complete efficiency report should give parameter count, peak memory, batch-one inference latency, and sustained throughput on identified hardware for both GA-CubeFormer and the baseline. None of those measurements is available in the supplied results.
+
+\section{Experimental Setup}
+\subsection{Data and Splits}
+The generator creates 1,500 synthetic scenes and produces one drone-present and one drone-absent sample from each scene. It assigns complete scenes to the training, validation, and test partitions before producing the paired examples: 1,050, 300, and 150 scenes, respectively, giving 2,100, 600, and 300 samples. Thus, paired positive and negative versions of a scene remain within the same partition. Scene generation uses a fixed base seed and a deterministic scene-index seed; the split is scene-grouped, but it is not a real-site or real-airframe holdout.
+
+Each generated scene cycles through five simulated environment types (open field, vegetation, urban, mixed outdoor, and high clutter). Drone range is sampled from 3--16 m, azimuth from $-40^\circ$ to $40^\circ$, elevation from $4^\circ$ to $35^\circ$, and speed from 0.2--6.0 m/s. The absent example is generated from the corresponding scene with the drone removed. These are simulator sampling ranges, not measured operational coverage. The simulation metadata describes idealized FMCW point scatterers with simplified secondary echoes and marks calibration as unmeasured; accordingly, the dataset must be characterized as synthetic throughout.
+
+The generator uses a nominal 77-GHz FMCW configuration and two radar views, horizontal and vertical, with eight virtual antennas per radar. Each scene samples clutter count and moving-clutter fraction according to its environment type, adds receiver noise with a bounded per-scene variation, and includes a simplified secondary-reflection process. The drone has a sampled radar cross section, position, velocity, azimuth, and elevation; these quantities are retained as ground truth for the regression head. For storage, the complex returns are decomposed into separate signed 8-bit in-phase and quadrature arrays using one scale shared by both radars and by the present/absent pair. The shared scale prevents the quantizer from encoding the class label, while the generator records present- and absent-sample SQNR as a quantization diagnostic. The resulting artifact is a paired, scene-level synthetic benchmark rather than a calibrated measurement corpus.
+
+Generation is resumable and auditable. A deterministic scene seed is derived from the base seed and scene index; each sample stores the scene identifier, split, environment, radar configuration, noise variation, multipath probability, quantization scale, and ground-truth geometry. A manifest and checkpoint are written during generation, and existing complete present/absent pairs are not overwritten by default. These controls reduce accidental leakage and make the provenance of each training example inspectable, but they do not substitute for validation against measured radar data.
+
+The nominal simulator configuration and extracted feature metadata are summarized in Table~\ref{tab:simconfig}. The values describe generated inputs and should not be presented as measured hardware calibration.
+\begin{table}[t]
+\centering
+\caption{Selected synthetic-radar configuration and extracted axes.}
+\label{tab:simconfig}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Item & Configuration \\
+\midrule
+Carrier frequency & 77 GHz \\
+Chirp duration / chirps & $60\,\mu$s / 128 \\
+Virtual antennas per radar & 8 \\
+Nominal range resolution & 0.116 m \\
+Radar origins & $(0,0,0)$ and $(0.05,0,0)$ m \\
+Array axes & Horizontal $x$; vertical $z$ \\
+Extracted shape & $64\times64\times16$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+\subsection{Training and Decision Threshold}
+The proposed-training script specifies Adam with learning rate $3\times10^{-4}$, minibatch size 16, at most 35 epochs, early stopping after 10 validation-loss non-improvements, and random seed 20261013. It selects a checkpoint by validation loss, then selects a threshold from 199 values in $[0.01,0.99]$ by validation balanced accuracy. Test predictions use that frozen threshold. The selected threshold value and checkpoint are not present in the available run artifacts. The CNN baseline values come from a separate supplied summary; its split identity, threshold, and training manifest cannot be verified here.
+The neural training runs were executed on Pawsey's GPU-enabled Setonix environment. We report the platform as computational provenance for the training and repeated evaluation workflow, not as evidence of a hardware-specific accuracy advantage. The current artifact does not preserve a complete scheduler record, GPU model identifier, software lockfile, or run manifest; these should be archived with the checkpoint in a final reproducibility package.
+
+The script clips gradients at maximum norm 5 per learnable parameter tensor. Its normalization statistics use training files only, though only the first 300 files are sampled. Checkpoint selection, threshold selection, and final test scoring are separate stages in the code. The dataset, saved GA-CubeFormer checkpoint, exact selected threshold, raw test predictions, software/toolbox versions, and run log are not available in the current workspace, so the reported test summary cannot be independently reproduced from these materials.
+
+Let $\mathcal{T}=\{\tau_k: \tau_k=0.01+0.98(k-1)/198,\ k=1,\ldots,199\}$ denote the 199-point validation threshold grid. The selected operating threshold is
+\begin{equation}
+ \tau^*=\operatorname*{arg\,max}_{\tau\in\mathcal{T}}
+ \frac{1}{2}\left[\mathrm{TPR}_{\mathrm{val}}(\tau)+\mathrm{TNR}_{\mathrm{val}}(\tau)\right].
+\end{equation}
+
+\subsection{Metrics}
+At the selected threshold, accuracy, precision, recall, specificity, and F1 are computed from the confusion counts. We also derive the false-positive rate as $\mathrm{FP}/(\mathrm{FP}+\mathrm{TN})$. Confidence ranking metrics such as ROC--AUC and average precision require score-based curves and are not inferred from a single operating point. Three-dimensional localization error is the Euclidean distance between predicted and ground-truth positions for drone-present samples. No checkpoint-linked localization predictions or numerical error summary are available, so localization performance is not established by this paper.
+
+The threshold-dependent detection measures are defined below; the physical-coordinate position error is reported separately.
+
+For a positive test sample, define the physical localization error as
+\begin{equation}
+ e_n=\left\|\hat{\mathbf{p}}_n-\mathbf{p}_n\right\|_2.
+\end{equation}
+A complete report should distinguish mean error over all drone-present samples from error over true-positive detections at $\tau^*$. Neither quantity can be computed from the available artifacts.
+\begin{align}
+ \mathrm{Accuracy}&=\frac{\mathrm{TP}+\mathrm{TN}}{N},&
+ \mathrm{Precision}&=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}},\\
+ \mathrm{Recall}&=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}},&
+ \mathrm{Specificity}&=\frac{\mathrm{TN}}{\mathrm{TN}+\mathrm{FP}},\\
+ F_1&=\frac{2\,\mathrm{Precision}\,\mathrm{Recall}}
+ {\mathrm{Precision}+\mathrm{Recall}}.
+\end{align}
+These quantities describe the validation-selected operating threshold; the test set does not re-optimize it. Since the reported confusion matrix has 150 positive and 150 negative examples, precision and accuracy are specific to this balanced test composition. For a deployment prevalence different from one half, positive predictive value depends on both sensitivity and false-positive rate and cannot be inferred from accuracy alone.
+
+\section{Results and Discussion}
+\subsection{Binary Detection}
+Table~\ref{tab:results} records the operating-point values in the supplied summaries. The GA-CubeFormer summary gives 105 true positives, 46 true negatives, 104 false positives, and 45 false negatives on a balanced 300-sample split. It reports 50.33\% accuracy, 50.24\% precision, 70.00\% recall, 30.67\% specificity, and 58.50\% F1. These values imply a 69.33\% false-positive rate. However, the workspace has no corresponding checkpoint, score arrays, prediction file, or logged threshold, so these counts and metrics cannot be independently regenerated here.
+
+The CNN values are transcribed from a separate summary and are not independently reproduced. We do not infer its specificity, false-positive rate, or confusion counts from rounded metrics, and cannot verify that its split or threshold matches GA-CubeFormer. The comparison is therefore descriptive only: the supplied numbers suggest higher recall and F1 for GA-CubeFormer and higher accuracy and precision for the baseline, but do not establish a controlled improvement. At the reported GA-CubeFormer operating point, 104 of 150 absent-drone examples are false alarms; the balanced test prevalence also prevents interpreting precision as a deployment estimate.
+
+\begin{table}[t]
+\centering
+\caption{Reported operating-point summaries on synthetic data. Neither column is independently reproducible from the available run artifacts; baseline split and threshold are unverified.}
+\label{tab:results}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Metric & CNN summary & GA-CubeFormer summary \\
+\midrule
+Accuracy & 53.33\% & 50.33\% \\
+Precision & 56.94\% & 50.24\% \\
+Recall & 27.33\% & 70.00\% \\
+F1-score & 36.94\% & 58.50\% \\
+Specificity & Not reported & 30.67\% \\
+False-positive rate & Not reported & 69.33\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Unverified Metrics and Missing Evidence}
+The workspace does not contain the dataset, the GA-CubeFormer checkpoint, or checkpoint-linked test predictions. We therefore exclude the supplied ROC/precision--recall, calibration, localization-error, and attribution images: their scores, sample labels, and token counts cannot be tied to the implementation or split described here. In particular, no verified ROC--AUC, average precision, calibration metric, or 3D localization error is reported. The localization objective is part of the model specification, but its empirical performance remains unknown. These quantities should be added only after a frozen checkpoint, split manifest, raw outputs, and figure-generation record reproduce them.
+
+\subsection{Interpretation}
+The supplied summaries suggest a different operating-point trade-off: GA-CubeFormer has higher reported recall and F1 but lower reported accuracy and precision than the CNN summary, alongside a 69.33\% false-positive rate in the GA-CubeFormer summary. Because neither comparison has linked raw outputs and the baseline run is undocumented, these values do not demonstrate superiority. The exact GA-CubeFormer threshold is also unavailable. No result isolates the contribution of cross-attention, the fixed bias, or the second radar.
+
+Before attributing any gain to the architecture, run matched RAD-only, RED-only, and dual-stream models; compare cross-attention with concatenation; and compare the full model against zero-bias and term-wise-bias variants. Compare localization against a simple training-set mean-position predictor, and report all-positive and accepted-true-positive errors. Use identical scene splits and training budgets, repeat each variant over multiple independent seeds, and estimate uncertainty by resampling the 150 paired test scenes. A learned geometry weight or physics loss would define a new model and require fresh experiments.
+
+\section{Limitations}
+
+\subsection{Recommended Follow-Up Protocol}
+The next experiments should isolate architecture effects and improve external validity rather than merely increase the number of plots. Table~\ref{tab:future} gives a minimal design. Each comparison should preserve training data, optimization budget, threshold-selection procedure, and test partition wherever applicable. These entries are recommendations and are not completed results.
+\begin{table}[t]
+\centering
+\caption{Recommended follow-up tests; no results are available.}
+\label{tab:future}
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}lXX@{}}
+\toprule
+Question & Controlled change & Diagnostic \\
+\midrule
+Sensor contribution & RAD-only, RED-only, dual & Recall, FPR, position error \\
+Fusion operation & Attention versus concatenation & Matched test metrics \\
+Geometry prior & Zero bias and term-wise bias & Change from full model \\
+Localization value & Mean-position predictor & 3D MAE and per-axis error \\
+Robustness & Multiple seeds, shifted scenes & Scene-bootstrap intervals \\
+Threshold choice & Validation-only sweep & ROC--PR, FPR/recall trade-off \\
+\bottomrule
+\end{tabularx}
+\end{table}
+All model development described here uses synthetic data; no physical-radar or cross-domain evaluation is available. The reported test split has 300 samples formed from 150 paired scenes, so per-sample uncertainty calculations would overstate independence. Confidence intervals should resample paired scenes. The split is not a held-out site, sensor, aircraft type, or deliberately shifted simulation condition. The supplied GA-CubeFormer summary also contains 104 false positives among 150 absent-drone examples, which is incompatible with a claim of reliable alarm behavior.
+
+Further, the fixed bias assumes cross-view comparability of metadata coordinates without a documented sensor-frame transformation, and its effect has not been ablated. Normalization uses only the first 300 training files, a potentially order-dependent subset of the training data. No verified localization error, confidence-score arrays, runtime measurements, or uncertainty intervals are available. The baseline summary lacks a run manifest, threshold, and raw predictions; its metrics therefore support only a provisional descriptive comparison. The two available training scripts define materially different models and settings, so the results must be tied to one identified script and configuration before a reproducible claim can be made.
+
+\section{Conclusion}
+GA-CubeFormer specifies independent 3D encoders, bidirectional cross-attention with a fixed metadata-derived bias, residual mean pooling, and joint presence and XYZ heads. The available operating-point summaries indicate a high false-positive burden and do not validate localization performance or establish a benefit from the proposed bias. Consequently, the current evidence does not support claims of superiority or operational readiness.
+
+A resubmission should first reproduce one frozen configuration and publish its split manifest, checkpoint identifier, validation-selected threshold, raw test scores, predictions, and position outputs. It should then run matched fusion, sensor, geometry-bias, and localization-baseline comparisons over multiple seeds with scene-level uncertainty, followed by evaluation under shifted simulation conditions and on calibrated physical radar data. Until then, reported performance remains provisional.
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

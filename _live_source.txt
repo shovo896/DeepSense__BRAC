@@ -1,0 +1,651 @@
+﻿\pdfoutput=1
+\documentclass[11pt]{article}
+\usepackage{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\setkeys{Gin}{draft=false}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{subcaption}
+\usepackage{url}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{placeins}
+\graphicspath{{./}{ACL_REPRESENTATION_ANALYSIS_ALL/}}
+
+\title{Selective Specialization for Variety-Aware Sentiment and Sarcasm Classification}
+\author{Anonymous submission}
+
+\usepackage{float}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study selective specialization for joint sentiment and sarcasm classification in Australian and British English. The system couples a shared DeBERTa-v3 encoder with task-specific heads, source--variety metadata, uncertainty-gated Qwen specialists, multi-seed ensembling, and calibrated decision rules. We deliberately treat architectural expansion as an empirical question rather than as an implicit improvement. On the labelled development set, the parsimonious DeBERTa ensemble attains the strongest aggregate ALTA score (0.8586), while the fully augmented pipeline reaches 0.8486. Its apparent recovery over the neural-specialist stage is not statistically resolved: the paired bootstrap interval for the gain includes zero (95\% CI $[-0.0142,0.0283]$, approximate $p=0.472$). Crossed subgroup analyses explain this outcome: routing helps selected AU--Google and UK--Reddit cases but harms AU--Reddit cases, where community-specific pragmatic cues are difficult to recover from isolated text. Our contribution is therefore twofold: a reproducible selective-computation architecture and a rigorous account of where its additional evidence is informative, redundant, or misleading. Calibration, threshold perturbation, seed dispersion, duplicate audits, split-overlap checks, and branch-correlation diagnostics delimit the strength of every claim.
+\end{abstract}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[draft=false,width=\textwidth]{Variety-Aware Sentiment and Sarcasm Pipeline.png}
+\caption{Architecture of the proposed variety-aware sentiment and sarcasm system. The input text is normalized and tokenized together with language-variety and source metadata. A fine-tuned multi-task DeBERTa-v3 encoder produces shared representations for task-specific sentiment and variety-aware sarcasm heads. An uncertainty gate selectively routes difficult cases to zero-shot, retrieval-augmented few-shot, or optional fine-tuned Qwen specialists. Base and specialist predictions are fused, temperature-scaled, thresholded by task and variety, and passed through a conservative source-aware safety gate. The lower panels summarize the training regimen, inference sequence, and specialist components.}
+\label{fig:architecture}
+\end{figure*}
+\section{Introduction}
+Sentiment and sarcasm are related but non-interchangeable pragmatic phenomena. A superficially positive utterance may encode a negative judgement, while an overtly negative utterance may remain entirely literal. The ambiguity becomes more consequential across regional varieties and online sources, where spelling, idiom, discourse convention, topic distribution, and label prevalence are jointly heterogeneous. BESSTIE operationalizes this setting through manually annotated user-generated content from Google Reviews and Reddit across varieties of English \citep{srirag2025besstie}. The ALTA subset studied here contains Australian English (en-AU) and British English (en-UK), with binary sentiment and sarcasm labels. It is therefore a compact but demanding test of whether a model can separate semantic polarity from pragmatic intent under controlled distributional variation.
+
+We investigate a system centred on a shared DeBERTa-v3 representation \citep{he2023debertav3}, situated within the transformer paradigm established by \citet{vaswani2017attention} and the contextual-pretraining line exemplified by \citet{devlin2019bert}. Shared encoding allows affective evidence to support both tasks, whereas task-specific heads preserve their distinct decision boundaries. The corpus, however, is markedly non-uniform: Google Reviews are sentiment-dominant and contain very few sarcastic positives, while Reddit supplies substantially more sarcasm and more context-dependent language. Under this regime, unconditional model expansion is an ill-posed design principle. The central question is not whether a larger pipeline changes predictions, but whether it contributes independent and reliably useful evidence on the subgroups that matter.
+
+Our architecture augments the multi-task encoder with source and variety metadata, a capacity-limited residual branch, and optional Qwen-based semantic specialists. An uncertainty gate invokes those specialists selectively; their outputs are fused, calibrated, and subjected to task--variety-specific decision rules. We evaluate the pipeline cumulatively, preserve the identity of every intervention, and report positive, null, and adverse findings on equal footing. The resulting evidence supports four conclusions:
+\begin{itemize}[leftmargin=*,nosep]
+    \item The DeBERTa ensemble constitutes a strong and comparatively stable core, attaining 0.8586 development ALTA.
+    \item Specialist augmentation does not improve the aggregate development score; its effect is heterogeneous and statistically unresolved.
+    \item Sarcasm, particularly in UK Reddit and low-prevalence Google strata, remains the principal source of variance and calibration error.
+    \item The high correlation among branch outputs limits the diversity available to late fusion despite its additional computational burden.
+\end{itemize}
+
+\paragraph{Contributions.}
+First, we provide a complete description of a variety-aware, multi-task architecture with explicit uncertainty-gated specialization. Second, we furnish a systematic empirical audit spanning ablations, bootstrap uncertainty, seed stability, calibration, threshold perturbations, overlap checks, and representation diagnostics. Third, we identify the conditions under which routing helps or harms and formulate a parsimonious interpretation of the resulting trade-off. This emphasis on negative and statistically unresolved evidence is deliberate: it prevents architectural complexity from being mistaken for independently validated improvement.
+\section{Task and Data}
+\subsection{Task formulation}
+For each input text $x_i$, variety $v_i\in\{\mathrm{AU},\mathrm{UK}\}$, and source $s_i\in\{\mathrm{Google},\mathrm{Reddit}\}$, the system predicts sentiment $y_i^{\mathrm{sent}}\in\{0,1\}$ and sarcasm $y_i^{\mathrm{sarc}}\in\{0,1\}$. The official aggregate emphasizes balance across task and variety. We consequently report the four macro-F1 values separately and define our development summary as their arithmetic mean:
+\begin{equation}
+\mathrm{ALTA}_{\mathrm{dev}}=\tfrac14\sum_{t\in\{\mathrm{sent},\mathrm{sarc}\}}\sum_{v\in\{\mathrm{AU},\mathrm{UK}\}}F_1^{\mathrm{macro}}(t,v).
+\end{equation}
+This prevents a high-resource or easier subgroup from hiding a failure on a harder variety--task pair.
+
+\subsection{Composition and imbalance}
+The supplied partitions contain 5,531 training, 757 development, and 1,573 test inputs. Table~\ref{tab:data} exposes sharp label-prior differences. Positive sentiment exceeds 73\% for Google reviews in both varieties but falls to 31.9\% and 11.4\% on AU and UK Reddit. Sarcasm displays the inverse pattern: it is common on Reddit, but only 7.0\% of AU Google training examples are sarcastic and UK Google has a single positive training instance and no positive development instance. The last case makes a subgroup macro-F1 of 0.5 compatible with perfect all-negative predictions, so it must not be interpreted as ordinary balanced performance.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{llrrr}
+\toprule
+Split & Group & $n$ & Sent.+ & Sarc.+ \\
+\midrule
+Train & AU/Google & 946 & 73.5 & 7.0 \\
+      & AU/Reddit & 1763 & 31.9 & 41.9 \\
+      & UK/Google & 1817 & 74.8 & 0.1 \\
+      & UK/Reddit & 1005 & 11.4 & 21.7 \\
+\midrule
+Dev.  & AU/Google & 130 & 73.8 & 5.4 \\
+      & AU/Reddit & 241 & 32.0 & 42.3 \\
+      & UK/Google & 248 & 75.0 & 0.0 \\
+      & UK/Reddit & 138 & 11.6 & 21.7 \\
+\midrule
+Test  & AU/Google & 270 & -- & -- \\
+      & AU/Reddit & 501 & -- & -- \\
+      & UK/Google & 516 & -- & -- \\
+      & UK/Reddit & 286 & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Dataset composition. Positive-label columns are percentages. Test labels are unavailable; therefore no test prevalence is reported as gold.}
+\label{tab:data}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig17_tsne_split_variety.png}
+\caption{t-SNE projections by split and English variety.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig18_tsne_sarcasm.png}
+\caption{t-SNE structure with sarcasm labels.}
+\end{subfigure}
+\caption{Representation-space diagnostics. Split overlap contrasts with stronger variety structure, while sarcasm classes remain only partially separated.}
+\label{fig:data}
+\end{figure*}
+\subsection{Preprocessing and leakage audit}
+We normalize whitespace while preserving emojis, hashtags, punctuation, capitalization, and informal spelling because these may signal affect or sarcasm. Inputs are truncated to 224 subword tokens. Variety and source indicators are retained as metadata; they condition a small residual branch but never replace the text representation.
+
+We additionally audit duplicates after both exact and normalized matching. Training contains 16 exact and 20 normalized duplicate rows; development contains none; test contains two. Cross-split matching finds 6 exact (7 normalized) train--development overlaps, 13 train--test overlaps, and 2 exact (3 normalized) development--test overlaps. These small overlaps are disclosed because they can make a development estimate slightly optimistic. We do not use hidden test labels or tune on test outcomes.
+
+
+Our methodological choices are grounded in complementary strands of prior work. Contextual pretraining established that representations learned from large unlabeled corpora can transfer across tasks and domains \citep{devlin2019bert,peters2018elmo,liu2019roberta,yang2019xlnet}, while ELECTRA-style discrimination and DeBERTa-style disentanglement motivate the encoder used here \citep{clark2020electra,he2023debertav3}. Multi-task supervision is appropriate because sentiment and sarcasm share affective evidence but require different decision boundaries \citep{chauhan2020sentiment}. The imbalance treatment combines focal reweighting \citep{lin2017focal} with long-tail-aware calibration \citep{menon2021longtail}; retrieval and reranking follow the semantic-neighbourhood paradigm of Sentence-BERT and retrieval-augmented generation \citep{reimers2019sentencebert,lewis2020rag,zhang2025qwen3embedding}. Finally, calibration and uncertainty are treated as empirical objects rather than cosmetic post-processing \citep{guo2017calibration,kuleshov2018calibration,ovadia2019uncertainty}. Because source and variety may encode correlated social or geographic attributes, we report crossed subgroup outcomes and avoid interpreting one aggregate score as sufficient evidence \citep{sagawa2020distributionally,zafar2017fairness}.
+
+
+The specialist design is also informed by the recent 2023--2025 literature on augmented language models and retrieval-grounded inference \citep{mialon2023augmented,gao2023rag}. Qwen-family technical reports document the instruction-following and embedding capabilities used by our semantic candidates \citep{bai2023qwen,yang2024qwen25,qwen2025technical,zhang2025qwen3embedding}; the broader LLM literature provides an appropriate comparison point for treating these models as conditional experts rather than unquestioned replacements for supervised encoders \citep{dubey2024llama3}. This temporal alignment matters because specialist quality and calibration can change rapidly across model generations.
+
+\section{System}
+The system is designed as a hierarchy of evidence sources rather than as an undifferentiated collection of modules. A shared encoder supplies the primary textual evidence; a capacity-limited metadata residual represents observable source--variety regularities; specialist models are consulted only under measurable uncertainty; and calibration converts scores into task--variety-specific decisions. This decomposition makes it possible to ask not only whether the final score changes, but also which evidence source changes which subgroup decisions, at what computational cost, and with what uncertainty.
+
+\subsection{Shared multi-task encoder}
+We fine-tune DeBERTa-v3-large, whose replaced-token-detection pretraining and disentangled representations provide a strong NLU backbone \citep{he2023debertav3}. For text $x$, the encoder produces a pooled hidden state $h\in\mathbb{R}^d$. Two task-specific heads estimate
+\begin{align}
+p_{\mathrm{sent}} &= \sigma(W_{\mathrm{sent}}\,\mathrm{Dropout}(h)+b_{\mathrm{sent}}),\\
+p_{\mathrm{sarc}} &= \sigma(W_{\mathrm{sarc}}\,g(h,m,p_{\mathrm{sent}})+b_{\mathrm{sarc}}),
+\end{align}
+where $m$ contains variety, source, and surface features, and $g$ is a gated residual fusion block. The joint objective is
+\begin{equation}
+\mathcal{L}=\lambda_{\mathrm{sent}}\mathcal{L}_{\mathrm{BCE}}^{\mathrm{sent}}+\lambda_{\mathrm{sarc}}\mathcal{L}_{\mathrm{BCE}}^{\mathrm{sarc}}.
+\end{equation}
+Class weights are estimated on training folds. Sentiment probability is exposed to the sarcasm head only as a learned feature; it does not impose a deterministic relationship between labels.
+
+\subsection{Metadata residual}
+A compact embedding of $(v,s)$ is concatenated with transparent surface features such as punctuation count, quotation marks, capitalization, emoji count, and length. A gate $a=\sigma(W_a[h;m]+b_a)$ controls the residual contribution:
+\begin{equation}
+\tilde{h}_{\mathrm{sarc}}=h+a\odot W_m m.
+\end{equation}
+The residual is intentionally capacity-limited. This design permits subgroup-specific offsets while forcing the textual encoder to remain the main evidence source.
+
+\subsection{Cross-validation and ensembling}
+We use stratified five-fold training with seeds 42, 128, and 2026 and optimize the neural components with Adam-style adaptive updates \citep{kingma2015adam}. Fold probabilities are averaged rather than majority-voted, preserving uncertainty for routing and calibration. Early stopping monitors development macro-F1 after a minimum of six epochs, with patience five and a maximum of 25 epochs. All reported development decisions are selected without access to test labels.
+
+\subsection{Semantic specialists and retrieval}
+The candidate specialist family uses instruction-following Qwen models for zero-shot and few-shot classification. Retrieval uses Qwen3 embeddings and reranking \citep{zhang2025qwen3embedding} to select examples from the same variety and source when available. Prompts include the task definition, label meanings, the input text, and for few-shot inference, top-ranked labelled examples. An optional supervised Qwen branch is treated as a candidate, not as a guaranteed component of the selected system.
+
+\subsection{Uncertainty-gated routing}
+Specialists are invoked only when the base ensemble is uncertain. The gate considers maximum class probability, cross-fold disagreement, sarcasm-prone surface patterns, and source/variety. Let $r_i\in\{0,1\}$ denote the gate. The candidate probability is
+\begin{equation}
+p_i^{\mathrm{cand}}=(1-r_i)p_i^{\mathrm{base}}+r_i\,f_\theta(p_i^{\mathrm{base}},p_i^{\mathrm{zs}},p_i^{\mathrm{fs}},p_i^{\mathrm{ft}},m_i),
+\end{equation}
+where $f_\theta$ is a small validation-trained fusion network. This avoids paying specialist cost on easy examples and reduces the chance that a weak specialist perturbs a confident base prediction.
+
+\subsection{Calibration and decision rules}
+Temperature scaling is fitted separately for each task and variety. Final thresholds are then chosen on development data: 0.552 (sentiment AU), 0.500 (sentiment UK), 0.531 (sarcasm AU), and 0.559 (sarcasm UK). A conservative safety rule can revert a specialist change when the fused margin is small. These thresholds are selection parameters rather than universally optimal constants; Section~\ref{sec:threshold} measures their sensitivity.
+
+
+
+\subsection{Concrete instantiation and implementation protocol}
+The reported system is specified as a reproducible sequence of supervised representation learning, out-of-fold ensembling, selective specialization, and decision calibration. Each record is $(x,v,s)$, with normalized text $x$, variety $v\in\{\mathrm{en\mbox{-}AU},\mathrm{en\mbox{-}UK}\}$, and source $s\in\{\mathrm{Google},\mathrm{Reddit}\}$. We retain punctuation, emoji, capitalization, and informal spelling because these cues can distinguish literal polarity from pragmatic incongruity. DeBERTa-v3-large is trained jointly for sentiment and sarcasm with three seeds and five stratified folds. The sarcasm branch adds learned source/variety embeddings, a projected surface-feature vector, and a bounded gated residual conditioned on the sentiment logit. Let $u$ collect the auxiliary features and metadata; the branch is
+\begin{equation}
+u=[m;e_v;e_s;z_{\rm sent}],\qquad
+r_{\rm sar}=\operatorname{MLP}([h;u]),\qquad
+p_{\rm sar}=\sigma(z_{\rm sar}+g\,r_{\rm sar}).
+\end{equation}
+Label smoothing, clipped positive weighting, asymmetric focal binary cross-entropy, and an epoch-dependent cooldown sampler increase attention to scarce sarcasm positives while limiting overfitting to a few minority examples.
+
+Every fold writes one out-of-fold prediction per training row. Non-negative seed weights are selected with a non-zero lower bound for each seed, and four task--variety thresholds are optimized directly against ALTA, which uses the weaker variety for each task. Only after these choices are frozen does the specialist branch run: Qwen3-Embedding-4B supports retrieval, while a local Qwen reranker and Qwen3-30B correction model are queried for uncertain sarcasm cases. The variety gate keeps a specialist correction only when its validation macro-F1 is not lower. An optional final refit trains one model per seed on train plus validation for the median cross-validation epoch; test labels are never used.
+
+\paragraph{\textbf{Algorithm 1. Training and selective inference.}}
+\begin{quote}\small
+\textbf{Input:} $D_{\rm train}$, $D_{\rm valid}$, unlabeled $D_{\rm test}$; seeds $\{42,128,2026\}$; five folds.\\
+1. Preserve pragmatic surface cues and attach source/variety metadata.\\
+2. Train a DeBERTa-v3-large multitask model for every seed and fold using weighted sampling, asymmetric focal loss, warm-up, and early stopping.\\
+3. Save best checkpoints and exactly one OOF probability per training row.\\
+4. Select constrained seed weights and four thresholds by maximizing ALTA on OOF predictions.\\
+5. Identify uncertain validation sarcasm cases and query retrieval, reranking, and local Qwen specialists.\\
+6. Retain the specialist correction only for varieties passing the frozen validation gate.\\
+7. Optionally refit on train plus validation, then apply the frozen gate, calibration, and thresholds to test inputs.
+\end{quote}
+
+\subsection{End-to-end inference and design rationale}
+Figure~\ref{fig:architecture} summarizes the operational dataflow. At inference time, each example is represented as a tuple $(x,v,s)$, where $x$ is the normalized text, $v$ is the English variety, and $s$ is the source domain. The encoder produces a contextual representation $h=E_\theta(x,v,s)$, while the two task heads generate sentiment and sarcasm probabilities, respectively. This separation is deliberate: sentiment is usually expressed through relatively local evaluative cues, whereas sarcasm frequently depends on incongruity, discourse stance, punctuation, and source conventions. Sharing the lower-level encoder therefore permits statistical transfer without forcing the two tasks to share the same final decision boundary.
+
+The metadata residual is injected only into the task-specific computation. We concatenate the encoder representation with a compact metadata vector $m=[v,s,\phi(x),p_{\mathrm{sent}}]$, where $\phi(x)$ contains surface indicators such as punctuation, emoji, capitalization, and length. A gated transformation produces
+\[
+ r_{\mathrm{sar}}=\mathrm{MLP}_{\mathrm{sar}}([h;m]), \qquad
+ p_{\mathrm{sar}}=\sigma(W_r r_{\mathrm{sar}}+b_r).
+\]
+The gate is learned jointly with the supervised objective, but its inputs remain observable at prediction time. Thus, the residual can correct systematic source--variety effects without becoming an uninspectable replacement for the text representation. The sentiment branch does not receive an unrestricted second model; this asymmetry limits the possibility that a strong sentiment shortcut will dominate the more fragile sarcasm decision.
+
+Training and inference use different responsibilities. During training, stratified folds and multiple seeds estimate how much a decision depends on a particular partition or initialization. During inference, the fold/seed models are ensembled before specialist routing. The ensemble probability is therefore an estimate of central tendency, while its disagreement supplies a useful uncertainty signal. We compute uncertainty from low confidence and predictive disagreement, and route only examples that satisfy the validation-defined gate. High-confidence examples remain on the base path; uncertain examples may additionally receive specialist predictions. This conditional computation is important because a specialist can improve a difficult example while degrading an already-correct easy example.
+
+The specialist branch is itself staged. Zero-shot Qwen predictions provide a low-cost semantic opinion. Retrieval-augmented few-shot prompting then supplies same-variety, same-source examples when an embedding search identifies sufficiently similar neighbours. Optional fine-tuning is treated as a candidate branch rather than an unconditional upgrade. Specialist outputs are combined with the base probability using validation-selected weights, and the combined score is calibrated separately for task and variety. Finally, the selected threshold and source-aware correction are applied, followed by a conservative safety gate that prevents a low-confidence specialist from overturning a stable base decision. The output is deterministic given the trained checkpoints, retrieval index, calibration parameters, and threshold configuration.
+
+This design also clarifies what the system does not claim. The specialist route is not a general-purpose substitute for supervised learning, and routing frequency is not evidence of usefulness by itself. A branch is useful only when it changes predictions on a subset for which the paired outcome improves. Likewise, a well-calibrated probability is not a guarantee of correctness; it is an estimate whose reliability must be checked separately for each task, variety, and source. These distinctions motivate the paired bootstrap, subgroup, threshold, and representation analyses reported below.
+
+\section{Experimental Protocol}
+\subsection{Model comparison}
+We compare four cumulative stages: the DeBERTa fold ensemble; addition of the neural specialist/fusion branch; addition of the routed Qwen candidate; and the final calibrated V27.4 pipeline. Because these stages share predictions on the same examples, uncertainty is assessed with paired bootstrap resampling rather than independent standard errors.
+
+\subsection{Metrics}
+Macro-F1 is the primary metric for each task--variety pair. We also report Brier score and 10-bin expected calibration error (ECE). Subgroup analyses cross variety with source. For diagnostics involving test data, only prediction prevalence is shown; no test bar is described as a gold distribution.
+
+\subsection{Uncertainty and reproducibility}
+We compute 95\% percentile bootstrap intervals from resampled development examples, following the nonparametric resampling framework of \citet{efron1993introduction}. Seed stability uses three training seeds. The appendix includes exact subgroup counts, confusion matrices, threshold sweeps, prediction-shift plots, and branch correlations. This broad audit is necessary because some apparent differences are smaller than sampling or seed variation.
+
+\paragraph{Training infrastructure.} All neural training and repeated evaluation runs were executed on Pawsey's GPU-enabled Setonix environment. The GPU allocation was used for encoder fine-tuning, multi-seed cross-validation, and specialist-candidate evaluation; preprocessing, metric computation, bootstrap resampling, and figure generation were kept in the same reproducible artifact workflow. We report the infrastructure context to make the computational setting explicit, while avoiding claims about hardware-specific speedups that were not part of the experimental design.
+\section{Results}
+\subsection{Controlled development ablation}
+Table~\ref{tab:ablation} provides the principal controlled comparison. The DeBERTa ensemble is the strongest aggregate system at 0.8586. Adding the neural specialist/fusion block leaves both sentiment scores unchanged, slightly lowers AU sarcasm, and lowers UK sarcasm from 0.8073 to 0.7533. Qwen routing recovers part of this loss, while calibration and post-processing raise the aggregate to 0.8486; nevertheless, the complete pipeline remains 0.0099 below the simpler ensemble. The result is informative precisely because the additional modules are not uniformly beneficial: it separates local corrective capacity from evidence of a reliable global improvement.
+
+\begin{table*}[t]
+\centering
+\small
+\begin{tabular}{lccccc}
+\toprule
+System & Sent.-AU & Sarc.-AU & Sent.-UK & Sarc.-UK & ALTA \\
+\midrule
+DeBERTa ensemble & 0.9239 & \textbf{0.7932} & 0.9636 & \textbf{0.8073} & \textbf{0.8586} \\
++ neural specialist/fusion & 0.9239 & 0.7915 & 0.9636 & 0.7533 & 0.8386 \\
++ routed Qwen candidate & 0.9239 & 0.7844 & 0.9636 & 0.7680 & 0.8460 \\
+Final calibrated V27.4 & \textbf{0.9267} & 0.7900 & 0.9636 & 0.7706 & 0.8486 \\
+\bottomrule
+\end{tabular}
+\caption{Development macro-F1 and aggregate ALTA score. Bold marks the best value in each column. Extra complexity is not claimed to improve the aggregate result.}
+\label{tab:ablation}
+\end{table*}
+
+This result calls for a more discriminating interpretation of the architecture. The specialists are best understood as conditional interventions that may correct selected cases, not as a uniformly superior replacement for the supervised core. A ranking based on a single aggregate point estimate would conceal both their local utility and their subgroup-specific failure modes.
+
+\begin{figure*}[t]
+\centering
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig19_pca_variance.png}
+\caption{PCA explained-variance profile.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig20_cosine_separation.png}
+\caption{Cosine separation between label groups.}
+\end{subfigure}
+\caption{Global representation geometry. The diagnostics quantify effective dimensionality and class separation without treating a two-dimensional projection as performance evidence.}
+\label{fig:ablation_boot}
+\end{figure*}
+\subsection{Bootstrap uncertainty}
+The final system's bootstrapped mean ALTA is 0.8424 with a 95\% interval of $[0.8048,0.8734]$. Component intervals are $[0.8992,0.9532]$ for sentiment AU, $[0.9451,0.9817]$ for sentiment UK, $[0.7455,0.8333]$ for sarcasm AU, and $[0.6833,0.8446]$ for sarcasm UK. The much wider UK-sarcasm interval reflects fewer positive examples and stronger subgroup imbalance.
+
+A paired comparison of final V27.4 against the neural-specialist/fusion stage yields mean $\Delta\mathrm{ALTA}=0.00738$, 95\% CI $[-0.01422,0.02832]$, and approximate two-sided $p=0.472$. The observed recovery is therefore compatible with chance variation. We report the interval and effect size rather than converting this outcome into a positive claim.
+
+\subsection{Seed stability}
+Across seeds 42, 128, and 2026, ALTA averages 0.8477 with standard deviation 0.0119. Sentiment is stable (standard deviations 0.0015 for AU and 0.0054 for UK), as is AU sarcasm (0.0033). UK sarcasm varies far more (0.0372), ranging from 0.7526 to 0.8257. This instability is consistent with its small positive support and indicates that a single-seed ranking of closely spaced systems would be unreliable.
+
+
+\begin{table*}[t]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Source--variety subgroup & Sentiment macro-F1 & Sarcasm macro-F1 \\
+\midrule
+AU--Google  & 0.9594 & 0.7166 \\
+AU--Reddit  & 0.8866 & 0.7518 \\
+UK--Google  & 0.9617 & 0.5000$^{\dagger}$ \\
+UK--Reddit  & 0.8728 & 0.7305 \\
+\bottomrule
+\end{tabular}
+\caption{Final development performance by crossed source and variety subgroup. The table makes the source effect visible instead of averaging it away. $^{\dagger}$The UK--Google sarcasm cell contains no positive development examples and is therefore a degenerate single-class evaluation.}
+\label{tab:subgroup-results}
+\end{table*}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Diagnostic & Estimate & Uncertainty \\
+\midrule
+Final ALTA bootstrap mean & 0.8424 & [0.8048, 0.8734] \\
+Final vs.\ specialist $\Delta$ALTA & 0.00738 & [-0.01422, 0.02832] \\
+Paired comparison & -- & $p=0.472$ \\
+Seed ALTA mean & 0.8477 & SD $=0.0119$ \\
+UK sarcasm seed variation & -- & SD $=0.0372$ \\
+\bottomrule
+\end{tabular}
+\caption{Uncertainty and stability diagnostics for the reported development results. Intervals are percentile bootstrap intervals; seed values summarize the three-seed evaluation.}
+\label{tab:uncertainty-summary}
+\end{table}
+
+\section{Analysis}
+\subsection{Source and variety subgroups}
+Figure~\ref{fig:subgroups} shows that performance is structured by source. Sentiment macro-F1 is 0.9594 on AU Google and 0.9617 on UK Google, but falls to 0.8866 and 0.8728 on the corresponding Reddit groups. Sarcasm reaches 0.7166 on AU Google, 0.7518 on AU Reddit, and 0.7305 on UK Reddit. UK Google receives 0.5 because the development subgroup contains no sarcastic positives; it is a degenerate single-class evaluation, not evidence of balanced discrimination.
+
+\begin{figure}[t]
+\centering
+\includegraphics[draft=false,width=\linewidth]{fig21_subgroup_f1.png}
+\caption{Development macro-F1 by source, variety, and task. Sparse or single-class strata are interpreted with their support counts.}
+\label{fig:subgroups}
+\end{figure}
+The sarcasm confusion counts localize errors. AU Reddit contributes 34 false positives and 25 false negatives, or 24.5\% of that subgroup. UK Reddit contributes 12 and 13, or 18.1\%. AU Google has only seven total errors; UK Google has none because all labels are negative. These counts show why aggregate variety scores alone are insufficient: most sarcasm uncertainty resides in Reddit, while Google's apparent ease partly reflects extreme class imbalance.
+
+\subsection{Calibration}
+Table~\ref{tab:calibration} reports probability quality. Sentiment is better calibrated than sarcasm, especially in UK. AU sarcasm has the largest Brier score (0.1217), whereas UK sarcasm has the largest 10-bin ECE (0.0775). Error-uncertainty and precision--recall diagnostics in Appendix~\ref{sec:calfig} show that sarcasm mistakes concentrate in uncertain regions; all subgroup conclusions are therefore interpreted together with class support.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{llcc}
+\toprule
+Task & Variety & Brier & ECE$_{10}$ \\
+\midrule
+Sentiment & en-AU & 0.0593 & 0.0430 \\
+Sentiment & en-UK & \textbf{0.0301} & \textbf{0.0206} \\
+Sarcasm & en-AU & 0.1217 & 0.0701 \\
+Sarcasm & en-UK & 0.0522 & 0.0775 \\
+\bottomrule
+\end{tabular}
+\caption{Development calibration metrics; lower is better. Bold marks the lowest value per metric, not a cross-task performance claim.}
+\label{tab:calibration}
+\end{table}
+
+\subsection{Threshold sensitivity}
+\label{sec:threshold}
+The final thresholds are not always the development-optimal points in a dense sweep. The best plotted sentiment thresholds are 0.483 (AU) and 0.608 (UK), compared with selected values 0.552 and 0.500. For sarcasm they are 0.429 (AU) and 0.646 (UK), compared with 0.531 and 0.559. The corresponding best plotted macro-F1 values (0.9294, 0.9689, 0.8051, and 0.8001) exceed the selected-threshold scores by 0.0027--0.0295. We retain the preselected rules in the controlled pipeline to avoid retrofitting every diagnostic maximum. The broad AU-sentiment plateau is reassuring; the sharper sarcasm variation is not.
+
+\subsection{When routing helps}
+The routed Qwen candidate is evaluated only on examples selected by the uncertainty gate. Table~\ref{tab:routing} demonstrates heterogeneous effects. It improves macro-F1 among 13 routed AU-Google examples by 0.0627 and among 58 UK-Reddit examples by 0.0423, while changing only one and five decisions. On 89 routed AU-Reddit examples it changes eight decisions and reduces macro-F1 by 0.0286. No UK-Google examples are routed.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Group & Routed $n$ & $\Delta F_1$ & Changed \\
+\midrule
+AU/Google & 13 & +0.0627 & 1 \\
+AU/Reddit & 89 & $-$0.0286 & 8 \\
+UK/Google & 0 & -- & 0 \\
+UK/Reddit & 58 & +0.0423 & 5 \\
+\bottomrule
+\end{tabular}
+\caption{Effect of the Qwen candidate on routed development examples. Deltas are local to the routed subset and are not population-average gains.}
+\label{tab:routing}
+\end{table}
+
+This pattern motivates stricter, subgroup-aware acceptance criteria. Uncertainty can identify difficult items, but difficulty alone does not guarantee that a specialist is more accurate. In particular, AU Reddit appears to contain discourse-level cues or community conventions not recovered by the prompted specialist.
+
+\subsection{Why fusion saturates}
+Spearman correlations among sarcasm probability branches range from 0.86 to 0.94 for the base and specialist outputs, and approach 1.00 among fusion, neural-blend, Qwen-candidate, and final probabilities. This near-collinearity means late branches mostly rescale or perturb the same ranking rather than contribute independent evidence. The nested AU-sarcasm stacker confirms the point: out-of-fold baseline and candidate macro-F1 are both 0.7974, source-specific stacking weights are zero, and the bootstrap win rate is 0.5. On development, the candidate moves from 0.7900 to only 0.7915.
+
+Collectively, these findings suggest a clear design priority for future work: invest in genuinely diverse contextual signals---conversation history, author context, or independently trained pragmatics objectives---rather than additional fusion over nearly identical probabilities.
+
+\subsection{Prediction shift}
+Train and development gold prevalence are closely aligned within each subgroup. Test prediction prevalence is also close for sentiment, with the largest absolute change on AU Reddit (31.9\% training gold versus 29.1\% test predictions). Sarcasm predictions rise from 41.9\% to 45.7\% on AU Reddit and from 21.7\% to 23.8\% on UK Reddit. These are predictions, not labels, so they diagnose model behavior rather than demonstrate test distribution shift.
+
+
+
+\subsection{Empirical results and evidential interpretation}
+The evaluation protocol separates development selection from hidden-test inference. Earlier hidden-test aggregate scores are used only to identify AU sarcasm as a weak component; no hidden row-level labels enter threshold, gate, or specialist selection. Development results therefore measure the reproducible selection process, while the final refit only uses additional labelled data after all choices are frozen.
+
+The ablation hierarchy shows that contextual capacity is the dominant source of improvement: the DeBERTa ensemble is the reference, while residual, fusion, retrieval, and Qwen correction are evaluated as conditional interventions. A component is not credited merely because it changes predictions. Its value is assessed by paired subgroup differences, uncertainty intervals, seed dispersion, and the number of changed decisions. This explains why a local improvement can coexist with an unchanged or lower aggregate ALTA.
+
+Sentiment is comparatively stable across varieties; sarcasm is more sensitive to source, prevalence, and threshold. Reddit examples are more elliptical and context-dependent, so the same probability threshold can produce different false-positive/false-negative trade-offs in Google and Reddit. The routing diagnostics similarly show heterogeneous effects: uncertainty can identify cases where a specialist helps, but it can also select a source-specific population in which the specialist amplifies error. The gate is therefore a risk-control policy, not an oracle.
+
+Bootstrap intervals, paired comparisons, and seed-level standard deviations determine claim strength. Intervals spanning zero or effects smaller than seed dispersion are reported as unresolved. Reliability curves and threshold sweeps are interpreted with subgroup support because sparse sarcasm bins yield jagged empirical rates. Test prevalence bars are predictions only and cannot establish test accuracy or gold prevalence.
+
+\paragraph{\textbf{Algorithm 2. Leakage-safe evaluation and result synthesis.}}
+\begin{quote}\small
+\textbf{Input:} OOF probabilities, frozen validation predictions, labels, subgroup metadata, and optional test predictions.\\
+1. Audit duplicates and split overlap; exclude all test sentiment/sarcasm fields from metrics.\\
+2. Compute four component macro-F1 values and ALTA at frozen thresholds.\\
+3. Compare base, residual, fusion, specialist, gated, and final branches on identical rows.\\
+4. Estimate bootstrap intervals, paired differences, and seed mean/std; mark intervals spanning zero unresolved.\\
+5. Produce subgroup confusion matrices, calibration curves, threshold sweeps, routing effects, branch correlations, and prevalence-shift plots.\\
+6. Treat a component as useful only when its paired subgroup change is supported by uncertainty and does not rely on hidden test labels.
+\end{quote}
+
+\subsection{Integrated interpretation of the empirical results}
+Taken together, the experiments support a selective rather than uniformly additive view of the architecture. The controlled ablation in Table~\ref{tab:ablation} places the DeBERTa ensemble at the top of the aggregate development ranking (ALTA $=0.8586$). Adding the specialist/fusion machinery does not produce a statistically resolved aggregate improvement: the final system reaches ALTA $=0.8486$, while the paired comparison gives $\Delta\mathrm{ALTA}=0.00738$ with a 95\% interval of $[-0.01422,0.02832]$ and $p\approx0.472$. The correct interpretation is therefore not that additional components are useless, but that their value is conditional and localized. They alter selected decisions, sometimes in a beneficial direction, without establishing a reliable global gain under this evaluation budget.
+
+The task-wise scores explain why the aggregate number conceals important structure. Sentiment remains comparatively stable across varieties, with final macro-F1 values of 0.9267 (AU) and 0.9636 (UK). Sarcasm is substantially more variable, at 0.7900 (AU) and 0.7706 (UK), and its subgroup analysis shows a strong source effect. Google examples are easier for the model than Reddit examples in several strata, while some low-prevalence strata support only a narrow range of meaningful error types. This is not merely a matter of average difficulty: the confusion matrices and error counts show that sarcasm false positives and false negatives are concentrated differently by source. Consequently, a single headline score is an incomplete description of model behaviour.
+
+The uncertainty analyses provide a mechanism for this asymmetry. Routing changes are sparse: the measured effects are positive for AU Google ($+0.0627$, $n=13$) and UK Reddit ($+0.0423$, $n=58$), but negative for AU Reddit ($-0.0286$, $n=89$), with no routed AU-UK Google subgroup in the corresponding diagnostic. These values show that uncertainty is informative but not sufficient. The AU Reddit population is precisely a case where conditional routing can amplify a source-specific mismatch. The routing gate should therefore be interpreted as a risk-control policy, not as an oracle that identifies all correct specialist interventions.
+
+The representation figures offer a complementary explanation. Split-level projections exhibit substantial overlap, whereas variety- and task-conditioned projections reveal more structured neighbourhoods. Yet the high correlations among branch predictions (roughly 0.86--0.94 for the early branches and approaching 1.00 after fusion) indicate that later modules often operate on highly redundant signals. Representation separation can therefore coexist with limited predictive diversity. In practical terms, adding another branch is most defensible when it contributes a disagreement pattern that is both interpretable and empirically useful, rather than merely increasing architectural complexity.
+
+Calibration and threshold sweeps expose a second trade-off. The reliability curves are jagged in sparse bins, especially for sarcasm, and the optimum threshold differs by task and variety. Small threshold movements can change the balance of false positives and false negatives without materially changing the aggregate macro-F1. We consequently report thresholds as validation-selected operating points, not universal constants. The distribution-shift diagnostic further shows that test bars are predictions rather than gold labels; their divergence from train/validation prevalence is a monitoring signal, not evidence of test-set error.
+
+Finally, the uncertainty intervals and seed study constrain the strength of the conclusion. The final ALTA bootstrap mean is 0.8424 with a 95\% interval of $[0.8048,0.8734]$, and the seed-level ALTA standard deviation is 0.0119. UK sarcasm is less stable (standard deviation 0.0372), consistent with its smaller positive support and wider subgroup uncertainty. These results justify the paper's main claim at the level of system characterization: the proposed pipeline makes variety, source, uncertainty, and calibration visible and operationally controllable. They do not justify a claim of universal superiority over the simpler ensemble. This distinction is central to reproducible shared-task reporting.
+
+
+\subsection{Error topology and practical implications}
+The error analysis suggests three recurring failure regimes. First, source-specific lexical and discourse conventions produce errors even when sentiment is clear; Reddit contains more compressed, ironic, and context-dependent constructions than the review-style Google strata. Second, sarcasm errors occur near the decision boundary, where literal polarity and pragmatic intent disagree. Third, low-prevalence cells create unstable rates: a small number of changed examples can move a subgroup score substantially. The system's selective route addresses the first two regimes only when its retrieval and specialist signals are aligned with the local evidence; it cannot remove the sampling limitation in the third.
+
+For deployment, the results recommend a monitoring protocol rather than a single frozen score. A practitioner should log prediction confidence, variety, source, routing decision, and calibrated threshold, then inspect subgroup prevalence and error counts over time. A newly observed shift should trigger recalibration or threshold review before specialist weights are changed. This procedure follows directly from the diagnostics: prevalence shift and branch disagreement are early warning signals, whereas an aggregate score alone is too coarse to identify which component has failed.
+
+\section{Limitations and Ethical Considerations}
+The benchmark covers two varieties and two online sources; conclusions should not be generalized to other dialects, communities, platforms, or spoken interaction. Variety and source indicators can improve calibration but may also encode demographic or geographic proxies; this concern parallels broader calls for subgroup-aware evaluation and distributionally robust modelling \citep{sagawa2020distributionally}. We therefore use them only in a constrained residual and recommend reporting performance by subgroup.
+
+Sarcasm labels are pragmatically subjective, and isolated text omits conversational history, speaker intent, and community norms. Sparse positives produce wide intervals and unstable thresholds, particularly for UK sarcasm. The duplicate and overlap audit further limits claims of strict split independence. Specialist prompts may introduce training-data contamination or model-specific bias that cannot be fully audited from API outputs alone.
+
+Finally, development ablations do not establish a hidden-test ranking. The absence of test labels means prediction-prevalence comparisons cannot support accuracy claims. We disclose negative and statistically unresolved results to reduce selection bias and to prevent a complex pipeline from being presented as intrinsically superior.
+
+\section{Conclusion}
+We introduced a variety-aware, multi-task system for sentiment and sarcasm classification and evaluated it through a deliberately comprehensive audit. The DeBERTa-v3 ensemble provides the strongest aggregate development result, while metadata residuals, uncertainty-gated specialists, fusion, calibration, and safety rules yield targeted but inconsistent corrections. Bootstrap intervals, seed dispersion, subgroup analyses, and branch-correlation diagnostics indicate that the central limitation is not simply insufficient capacity: sarcasm positives are sparse, specialist utility is source-dependent, and downstream branches contribute little independent evidence. The most defensible deployment strategy is consequently parsimonious: retain the strong shared encoder, invoke specialists only under demonstrable subgroup-specific benefit, and validate every routing policy with paired uncertainty estimates. Future progress will require genuinely complementary signals---for example, conversational context or independently trained pragmatic objectives---rather than further fusion of highly collinear probabilities.
+\FloatBarrier\begin{thebibliography}{28}
+\bibitem[Chauhan et~al.(2020)Chauhan, Dhanush, Ekbal, and Bhattacharyya]{chauhan2020sentiment}
+D. S. Chauhan, A. Dhanush, A. Ekbal, and P. Bhattacharyya. 2020.
+\newblock Sentiment and emotion help sarcasm? A multi-task learning framework for multi-modal sarcasm, sentiment and emotion analysis.
+\newblock In \emph{Proceedings of ACL 2020}, pages 4351--4360.
+
+\bibitem[Guo et~al.(2017)Guo, Pleiss, Sun, and Weinberger]{guo2017calibration}
+Chuan Guo, Geoff Pleiss, Yu Sun, and Kilian Q. Weinberger. 2017.
+\newblock On calibration of modern neural networks.
+\newblock In \emph{Proceedings of ICML}, pages 1321--1330.
+
+\bibitem[He et~al.(2023)He, Gao, and Chen]{he2023debertav3}
+Pengcheng He, Jianfeng Gao, and Weizhu Chen. 2023.
+\newblock DeBERTaV3: Improving DeBERTa using ELECTRA-style pre-training with gradient-disentangled embedding sharing.
+\newblock In \emph{Proceedings of ICLR 2023}.
+
+\bibitem[Srirag et~al.(2025)Srirag, Joshi, Painter, and Kanojia]{srirag2025besstie}
+Dipankar Srirag, Aditya Joshi, Jordan Painter, and Diptesh Kanojia. 2025.
+\newblock BESSTIE: A benchmark for sentiment and sarcasm classification for varieties of English.
+\newblock In \emph{Findings of ACL 2025}, pages 8413--8429.
+
+\bibitem[Zhang et~al.(2025)Zhang, Li, Long, et~al.]{zhang2025qwen3embedding}
+Yanzhao Zhang, Mingxin Li, Dingkun Long, Xin Zhang, Huan Lin, Baosong Yang, Pengjun Xie, An Yang, Dayiheng Liu, Junyang Lin, Fei Huang, and Jingren Zhou. 2025.
+\newblock Qwen3 embedding: Advancing text embedding and reranking through foundation models.
+\newblock arXiv:2506.05176.
+\bibitem[Devlin et~al.(2019)Devlin, Chang, Lee, and Toutanova]{devlin2019bert}
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova. 2019.
+\newblock BERT: Pre-training of deep bidirectional transformers for language understanding.
+\newblock In \emph{Proceedings of NAACL-HLT}, pages 4171--4186.
+
+\bibitem[Efron and Tibshirani(1993)]{efron1993introduction}
+Bradley Efron and Robert J. Tibshirani. 1993.
+\newblock \emph{An Introduction to the Bootstrap}.
+\newblock Chapman \& Hall/CRC.
+
+\bibitem[Kingma and Ba(2015)]{kingma2015adam}
+Diederik P. Kingma and Jimmy Ba. 2015.
+\newblock Adam: A method for stochastic optimization.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[Liu et~al.(2019)Liu, Ott, Goyal, et~al.]{liu2019roberta}
+Yinhan Liu, Myle Ott, Naman Goyal, Jingfei Du, Mandar Joshi, Danqi Chen, Omer Levy, Mike Lewis, Luke Zettlemoyer, and Veselin Stoyanov. 2019.
+\newblock RoBERTa: A robustly optimized BERT pretraining approach.
+\newblock arXiv:1907.11692.
+
+\bibitem[Ribeiro et~al.(2016)Ribeiro, Singh, and Guestrin]{ribeiro2016lime}
+Marco Tulio Ribeiro, Sameer Singh, and Carlos Guestrin. 2016.
+\newblock Why should I trust you? Explaining the predictions of any classifier.
+\newblock In \emph{Proceedings of KDD}, pages 1135--1144.
+
+\bibitem[Sagawa et~al.(2020)Sagawa, Koh, Hashimoto, and Liang]{sagawa2020distributionally}
+Shiori Sagawa, Pang Wei Koh, Tatsunori B. Hashimoto, and Percy Liang. 2020.
+\newblock Distributionally robust neural networks for group shifts: On the importance of regularization for worst-group generalization.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[Vaswani et~al.(2017)Vaswani, Shazeer, Parmar, et~al.]{vaswani2017attention}
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser, and Illia Polosukhin. 2017.
+\newblock Attention is all you need.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 30.
+
+\bibitem[Kuleshov et~al.(2018)Kuleshov, Fenner, and Ermon]{kuleshov2018calibration}
+Volodymyr Kuleshov, Nathan Fenner, and Stefano Ermon. 2018.
+\newblock Accurate uncertainties for deep learning using calibrated regression.
+\newblock In \emph{Proceedings of the 35th International Conference on Machine Learning}, pages 2796--2804.
+\bibitem[Peters et~al.(2018)Peters, Neumann, Iyyer, et~al.]{peters2018elmo}
+Matthew E. Peters, Mark Neumann, Mohit Iyyer, Matt Gardner, Christopher Clark, Kenton Lee, and Luke Zettlemoyer. 2018.
+\newblock Deep contextualized word representations.
+\newblock In \emph{Proceedings of NAACL-HLT}, pages 2227--2237.
+
+\bibitem[Yang et~al.(2019)Yang, Dai, Yang, et~al.]{yang2019xlnet}
+Zhilin Yang, Zihang Dai, Yiming Yang, Jaime Carbonell, Ruslan Salakhutdinov, and Quoc V. Le. 2019.
+\newblock XLNet: Generalized autoregressive pretraining for language understanding.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 32.
+
+\bibitem[Clark et~al.(2020)Clark, Luong, Le, and Manning]{clark2020electra}
+Kevin Clark, Minh-Thang Luong, Quoc V. Le, and Christopher D. Manning. 2020.
+\newblock ELECTRA: Pre-training text encoders as discriminators rather than generators.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[Lin et~al.(2017)Lin, Goyal, Girshick, He, and Doll�r]{lin2017focal}
+Tsung-Yi Lin, Priya Goyal, Ross Girshick, Kaiming He, and Piotr Doll�r. 2017.
+\newblock Focal loss for dense object detection.
+\newblock In \emph{Proceedings of ICCV}, pages 2980--2988.
+
+\bibitem[Reimers and Gurevych(2019)]{reimers2019sentencebert}
+Nils Reimers and Iryna Gurevych. 2019.
+\newblock Sentence-BERT: Sentence embeddings using Siamese BERT-networks.
+\newblock In \emph{Proceedings of EMNLP-IJCNLP}, pages 3982--3992.
+
+\bibitem[Lewis et~al.(2020)Lewis, Perez, Piktus, et~al.]{lewis2020rag}
+Patrick Lewis, Ethan Perez, Aleksandra Piktus, et~al. 2020.
+\newblock Retrieval-augmented generation for knowledge-intensive NLP tasks.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 33.
+
+\bibitem[Ovadia et~al.(2019)Ovadia, Fertig, Ren, et~al.]{ovadia2019uncertainty}
+Yaniv Ovadia, Emily Fertig, Jie Ren, et~al. 2019.
+\newblock Can you trust your model's uncertainty? Evaluating predictive uncertainty under dataset shift.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume 32.
+
+\bibitem[Menon et~al.(2021)Menon, Jayasumana, Rawat, et~al.]{menon2021longtail}
+Aditya Krishna Menon, Ankit Singh Rawat, Sadeep Jayasumana, et~al. 2021.
+\newblock Long-tail learning via logit adjustment.
+\newblock In \emph{International Conference on Learning Representations}.
+
+\bibitem[Zafar et~al.(2017)Zafar, Valera, Rodriguez, and Gummadi]{zafar2017fairness}
+Muhammad Bilal Zafar, Isabel Valera, Manuel Gomez Rodriguez, and Krishna P. Gummadi. 2017.
+\newblock Fairness beyond disparate treatment and disparate impact: Learning classification thresholds from data.
+\newblock In \emph{Proceedings of WWW}, pages 1171--1180.
+
+
+\bibitem[Bai et~al.(2023)Bai et~al.]{bai2023qwen}
+Jinze Bai, Shuai Bai, Yunfei Chu, et~al. 2023.
+\newblock Qwen technical report.
+\newblock arXiv preprint arXiv:2309.16609.
+
+\bibitem[Mialon et~al.(2023)Mialon, Dess�, Lomeli, et~al.]{mialon2023augmented}
+Gr�goire Mialon, Roberto Dess�, Maria Lomeli, et~al. 2023.
+\newblock Augmented language models: A survey.
+\newblock arXiv preprint arXiv:2302.07842.
+
+\bibitem[Gao et~al.(2023)Gao, Xiong, Gao, et~al.]{gao2023rag}
+Yunfan Gao, Yun Xiong, Xinyu Gao, et~al. 2023.
+\newblock Retrieval-augmented generation for large language models: A survey.
+\newblock arXiv preprint arXiv:2312.10997.
+
+\bibitem[Yang et~al.(2024)Yang et~al.]{yang2024qwen25}
+An Yang, Baosong Yang, Beichen Zhang, et~al. 2024.
+\newblock Qwen2.5 technical report.
+\newblock arXiv preprint arXiv:2412.15115.
+
+\bibitem[Dubey et~al.(2024)Dubey et~al.]{dubey2024llama3}
+Abhimanyu Dubey, Abhinav Jauhri, Abhinav Pandey, et~al. 2024.
+\newblock The Llama 3 herd of models.
+\newblock arXiv preprint arXiv:2407.21783.
+
+\bibitem[Qwen Team(2025)]{qwen2025technical}
+Qwen Team. 2025.
+\newblock Qwen3 technical report.
+\newblock arXiv preprint arXiv:2505.09388.
+
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Extended Data and Statistical Audit}
+\subsection{Bootstrap intervals}
+Table~\ref{tab:ci} reports the complete development bootstrap summary. Intervals are percentile intervals over resampled examples and quantify sampling uncertainty conditional on the trained system.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+Metric & Mean & 2.5\% & 97.5\% \\
+\midrule
+Sentiment AU & 0.9265 & 0.8992 & 0.9532 \\
+Sentiment UK & 0.9637 & 0.9451 & 0.9817 \\
+Sarcasm AU & 0.7901 & 0.7455 & 0.8333 \\
+Sarcasm UK & 0.7677 & 0.6833 & 0.8446 \\
+ALTA & 0.8424 & 0.8048 & 0.8734 \\
+\bottomrule
+\end{tabular}
+\caption{Development bootstrap means and 95\% confidence intervals.}
+\label{tab:ci}
+\end{table}
+
+\subsection{Seed-level results}
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Metric & Mean & SD & Min & Max \\
+\midrule
+Sentiment AU & .9167 & .0015 & .9156 & .9185 \\
+Sentiment UK & .9619 & .0054 & .9558 & .9662 \\
+Sarcasm AU & .7927 & .0033 & .7889 & .7949 \\
+Sarcasm UK & .7931 & .0372 & .7526 & .8257 \\
+ALTA & .8477 & .0119 & .8343 & .8567 \\
+\bottomrule
+\end{tabular}
+\caption{Three-seed stability summary for seeds 42, 128, and 2026.}
+\label{tab:seeds}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[draft=false,width=\linewidth]{fig26_split_composition.png}
+\caption{Split--variety composition. Similar variety proportions across train, development, and test reduce one source of aggregate-score drift.}
+\label{fig:seeds}
+\end{figure}
+\section{Representation and Error Diagnostics}
+\label{sec:calfig}
+\begin{figure*}[h]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig22_error_uncertainty.png}
+\caption{Sarcasm error type versus uncertainty.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig23_precision_recall.png}
+\caption{Precision--recall behavior.}
+\end{subfigure}
+\caption{Decision-level diagnostics for the imbalanced sarcasm task. False negatives are typically more uncertain, and precision--recall curves expose the cost of threshold changes.}
+\label{fig:reliability}
+\end{figure*}
+\begin{figure*}[h]
+\centering
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig24_pca_split_shift.png}
+\caption{PCA centroid shift across splits.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\textwidth}
+\includegraphics[draft=false,width=\linewidth]{fig25_neighbor_consistency.png}
+\caption{Local-neighborhood label consistency.}
+\end{subfigure}
+\caption{Split-shift and local-geometry diagnostics. Centroid movement measures global drift, while neighborhood consistency tests whether nearby representations share task labels.}
+\label{fig:thresholds}
+\end{figure*}
+\section{Decision-Level Error Analysis}
+\subsection{Qualitative interpretation protocol}
+We inspect high-confidence sarcasm errors and uncertain examples only after model selection. Analysis is organized by observable phenomena---quotation, exaggerated praise, pragmatic reversal, topic-specific slang, and missing conversational context---rather than by post-hoc relabelling. Because example texts may contain personal or platform-specific content, the released diagnostic tables should be handled under the dataset's original usage conditions. Qualitative cases are evidence for hypotheses, not frequency estimates.
+
+\section{Fusion and Dependence Diagnostics}
+\section{Distribution-Shift Diagnostics}
+\section{Reproducibility Checklist}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Data:} exact split sizes, source--variety composition, label priors, and overlap counts are reported.
+    \item \textbf{Training:} model family, maximum length, folds, seeds, early-stopping rule, and class-imbalance handling are specified.
+    \item \textbf{Selection:} task--variety thresholds and the separation between candidate modules and selected decisions are explicit.
+    \item \textbf{Statistics:} point estimates are accompanied by bootstrap intervals, paired comparisons, and seed dispersion.
+    \item \textbf{Subgroups:} source and variety are crossed; degenerate single-class strata are identified.
+    \item \textbf{Test claims:} test labels are unavailable, and test prediction prevalence is not described as accuracy or gold prevalence.
+\end{itemize}
+
+\section{Additional Threats to Validity}
+\paragraph{Selection uncertainty.}
+The same development split supports early stopping, threshold choice, routing analysis, and system comparison. Even with nested out-of-fold diagnostics, repeated inspection can overfit analyst decisions to this split.
+
+\paragraph{Metric sensitivity.}
+Macro-F1 is discontinuous in decision thresholds and can vary sharply in sparse-positive subgroups. Brier score and ECE add probability-level information but answer different questions and should not be collapsed into a single ranking.
+
+\paragraph{Corpus dependence.}
+Google and Reddit differ in purpose, length, moderation, and author populations. A source effect cannot automatically be interpreted as a linguistic-variety effect. Crossed subgroup reporting mitigates but does not eliminate this confound.
+
+\paragraph{Specialist dependence.}
+Qwen-based branches may share pretraining sources or inductive biases with the base encoder. High branch correlations are consistent with this dependence. A future specialist should be evaluated for complementary errors, not merely standalone accuracy.
+
+\paragraph{Compute.}
+The full candidate architecture is substantially more expensive than the DeBERTa ensemble because routed examples require retrieval and generation. Since aggregate development gains are unsupported, the simple ensemble is the preferable accuracy--efficiency operating point unless a deployment values the specific subgroups helped by routing.
+
+\end{document}
